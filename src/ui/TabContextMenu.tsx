@@ -20,6 +20,9 @@ export interface TabContextMenuProps {
   /** False for a Tab that can't be pinned (a diff Tab): no Pin item. */
   pinnable?: boolean;
   onTogglePin(id: string): void;
+  /** The right-clicked Tab's saved File; absent for a Scratchpad: no Copy path. */
+  filePath?: string;
+  onCopyPath(path: string): void;
   onClose(id: string): void;
   onCloseOthers(id: string): void;
   /** False when every open Tab is pinned (pins stay open). */
@@ -54,6 +57,8 @@ export function TabContextMenu({
   pinned = false,
   pinnable = true,
   onTogglePin,
+  filePath,
+  onCopyPath,
   onClose,
   onCloseOthers,
   canCloseAll = true,
@@ -120,8 +125,18 @@ export function TabContextMenu({
             onSelect: () => tabId !== null && onCloseOthers(tabId),
           },
         ]),
+    ...(filePath !== undefined && tabId !== null
+      ? [
+          {
+            label: "Copy path",
+            separated: true,
+            onSelect: () => onCopyPath(filePath),
+          },
+        ]
+      : []),
     {
       label: "Save all",
+      separated: filePath !== undefined && tabId !== null,
       disabled: !canSaveAll,
       onSelect: onSaveAll,
     },

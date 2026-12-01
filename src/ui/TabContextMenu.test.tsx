@@ -50,6 +50,7 @@ function setup(
     closed,
     pinned,
     onTogglePin: vi.fn(),
+    onCopyPath: vi.fn(),
     onClose: vi.fn(),
     onCloseOthers: vi.fn(),
     canCloseAll,
@@ -246,5 +247,16 @@ describe("TabContextMenu", () => {
     expect(screen.queryByRole("menuitem", { name: /Pin tab/ })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: /Unpin tab/ })).toBeNull();
     expect(screen.getByRole("menuitem", { name: "Close tab" })).toBeTruthy();
+  });
+
+  it("Copy path copies a saved File's path", () => {
+    const p = setup("a", [], 2, false, true, { filePath: "C:/notes/a.md" });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy path" }));
+    expect(p.onCopyPath).toHaveBeenCalledWith("C:/notes/a.md");
+  });
+
+  it("has no Copy path for a Scratchpad or the empty bar", () => {
+    setup("a", []);
+    expect(screen.queryByRole("menuitem", { name: "Copy path" })).toBeNull();
   });
 });

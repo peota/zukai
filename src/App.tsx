@@ -1187,6 +1187,10 @@ export default function App() {
             const tab = pinTargetOf(id);
             if (tab) w.setPinned(tab.id, !tab.pinned);
           }}
+          filePath={
+            w.state.tabs.find((t) => t.id === tabMenu.tabId)?.file?.path
+          }
+          onCopyPath={lib.copyPath}
           onClose={(id) => void w.closeTab(id)}
           onCloseOthers={(id) =>
             // Pinned Tabs stay open.

@@ -544,6 +544,7 @@ function SidebarPanel({
       onSelect: () => onReveal(r),
     },
     terminalItem(r),
+    { label: "Copy path", onSelect: () => onCopyPath(r) },
     { label: "Choose Library folder…", onSelect: onChooseRoot },
   ];
 
@@ -587,6 +588,7 @@ function SidebarPanel({
         onSelect: () => onReveal(a.path),
       },
       terminalItem(a.path),
+      { label: "Copy path", onSelect: () => onCopyPath(a.path) },
       remove,
     ];
   };
@@ -695,6 +697,7 @@ function SidebarPanel({
         ? [
             { label: revealLabel(platform), onSelect: () => onReveal(root) },
             terminalItem(root),
+            { label: "Copy path", onSelect: () => onCopyPath(root) },
           ]
         : []),
       { label: "Choose Library folder…", onSelect: onChooseRoot },
