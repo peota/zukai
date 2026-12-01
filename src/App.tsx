@@ -1130,6 +1130,9 @@ export default function App() {
               w.showNotice(`Can't open ${RELEASES_URL}`),
             )
           }
+          onOpenLink={(url) =>
+            void openUrl(url).catch(() => w.showNotice(`Can't open ${url}`))
+          }
           initialSection={settingsAbout ? "about" : undefined}
           onClose={() => {
             setSettingsOpen(false);
