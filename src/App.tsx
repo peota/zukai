@@ -1130,6 +1130,9 @@ export default function App() {
               w.showNotice(`Can't open ${RELEASES_URL}`),
             )
           }
+          onOpenLink={(url) =>
+            void openUrl(url).catch(() => w.showNotice(`Can't open ${url}`))
+          }
           initialSection={settingsAbout ? "about" : undefined}
           onClose={() => {
             setSettingsOpen(false);
@@ -1187,6 +1190,10 @@ export default function App() {
             const tab = pinTargetOf(id);
             if (tab) w.setPinned(tab.id, !tab.pinned);
           }}
+          filePath={
+            w.state.tabs.find((t) => t.id === tabMenu.tabId)?.file?.path
+          }
+          onCopyPath={lib.copyPath}
           onClose={(id) => void w.closeTab(id)}
           onCloseOthers={(id) =>
             // Pinned Tabs stay open.

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS, type Settings } from "../model/settings";
 import { SettingsDialog, type SettingsDialogProps } from "./SettingsDialog";
 import type { Updater } from "../app/useUpdater";
+import { FEEDBACK_URL, ISSUES_URL, REPO_URL } from "../app/links";
 
 function openSection(name: string) {
   fireEvent.click(screen.getByRole("tab", { name }));
@@ -284,6 +285,22 @@ describe("SettingsDialog About", () => {
     ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open release page" }));
     expect(onOpenReleases).toHaveBeenCalled();
+  });
+
+  it("links to feedback, bug reports and the repo", () => {
+    const onOpenLink = vi.fn();
+    setup({ updater: updater(), onOpenLink, initialSection: "about" });
+    fireEvent.click(screen.getByRole("button", { name: "Send feedback" }));
+    expect(onOpenLink).toHaveBeenLastCalledWith(FEEDBACK_URL);
+    fireEvent.click(screen.getByRole("button", { name: "Report a bug" }));
+    expect(onOpenLink).toHaveBeenLastCalledWith(ISSUES_URL);
+    fireEvent.click(screen.getByRole("button", { name: "Star on GitHub" }));
+    expect(onOpenLink).toHaveBeenLastCalledWith(REPO_URL);
+  });
+
+  it("hides the feedback links when there's no way to open them", () => {
+    setup({ updater: updater(), initialSection: "about" });
+    expect(screen.queryByRole("button", { name: "Send feedback" })).toBeNull();
   });
 
   it("shows download progress", () => {

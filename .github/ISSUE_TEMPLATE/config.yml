@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Feedback, ideas and questions
+    url: https://github.com/peota/zukai/discussions/7
+    about: Not a bug? Tell us how you use Zukai, what's missing, or what felt rough.

@@ -25,6 +25,7 @@ import { BUTTON, Group, Row } from "./settingsRows";
 import { CloseIcon, Icon } from "./icons";
 import type { MarkdownMode } from "../model/types";
 import type { Updater } from "../app/useUpdater";
+import { FEEDBACK_URL, ISSUES_URL, REPO_URL } from "../app/links";
 
 export interface SettingsDialogProps {
   settings: Settings;
@@ -39,6 +40,8 @@ export interface SettingsDialogProps {
   updater?: Updater;
   /** Opens the release page (for copies that can't update themselves). */
   onOpenReleases?(): void;
+  /** Opens a project link (feedback, bug reports, the repo) under About. */
+  onOpenLink?(url: string): void;
   /** The section shown first. */
   initialSection?: Section;
 }
@@ -74,6 +77,7 @@ export function SettingsDialog({
   onClose,
   updater,
   onOpenReleases,
+  onOpenLink,
   initialSection = "appearance",
 }: SettingsDialogProps) {
   const [section, setSection] = useState<Section>(initialSection);
@@ -169,7 +173,11 @@ export function SettingsDialog({
             {section === "shortcuts" ? (
               <Shortcuts platform={platform} />
             ) : section === "about" ? (
-              <About updater={updater} onOpenReleases={onOpenReleases} />
+              <About
+                updater={updater}
+                onOpenReleases={onOpenReleases}
+                onOpenLink={onOpenLink}
+              />
             ) : section === "appearance" ? (
               <Appearance
                 settings={settings}
@@ -686,10 +694,64 @@ function updateHint(u: Updater): string {
 }
 
 function About({
+  updater,
+  onOpenReleases,
+  onOpenLink,
+}: Pick<SettingsDialogProps, "updater" | "onOpenReleases" | "onOpenLink">) {
+  return (
+    <>
+      {updater && <Updates updater={updater} onOpenReleases={onOpenReleases} />}
+      {onOpenLink && <Feedback onOpenLink={onOpenLink} />}
+    </>
+  );
+}
+
+const LINKS: { row: string; label: string; hint: string; url: string }[] = [
+  {
+    row: "Feedback",
+    label: "Send feedback",
+    hint: "Ideas, rough edges, what you use Zukai for.",
+    url: FEEDBACK_URL,
+  },
+  {
+    row: "Bugs",
+    label: "Report a bug",
+    hint: "Something broken? Open an issue on GitHub.",
+    url: ISSUES_URL,
+  },
+  {
+    row: "Spread the word",
+    label: "Star on GitHub",
+    hint: "Like Zukai? A star helps others find it.",
+    url: REPO_URL,
+  },
+];
+
+function Feedback({ onOpenLink }: { onOpenLink(url: string): void }) {
+  return (
+    <Group title="Feedback">
+      {LINKS.map((l) => (
+        <Row key={l.url} label={l.row} hint={l.hint}>
+          <button
+            type="button"
+            onClick={() => onOpenLink(l.url)}
+            className={BUTTON}
+          >
+            {l.label}
+          </button>
+        </Row>
+      ))}
+    </Group>
+  );
+}
+
+function Updates({
   updater: u,
   onOpenReleases,
-}: Pick<SettingsDialogProps, "updater" | "onOpenReleases">) {
-  if (!u) return null;
+}: {
+  updater: Updater;
+  onOpenReleases?(): void;
+}) {
   const working =
     u.status === "checking" ||
     u.status === "downloading" ||

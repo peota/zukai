@@ -1187,6 +1187,7 @@ describe("Sidebar added folders", () => {
       "New folder",
       "Show in Explorer",
       "Open in terminal",
+      "Copy path",
       "Remove from sidebar",
     ]);
     fireEvent.click(screen.getByRole("menuitem", { name: "New file" }));
@@ -1201,6 +1202,7 @@ describe("Sidebar added folders", () => {
       "New folder",
       "Show in Explorer",
       "Open in terminal",
+      "Copy path",
       "Remove from sidebar",
     ]);
     fireEvent.click(
@@ -1293,6 +1295,7 @@ describe("Sidebar added folders", () => {
     expect(menuItems()).toEqual([
       "Show in Explorer",
       "Open in terminal",
+      "Copy path",
       "Choose Library folder…",
       "Add folder…",
     ]);

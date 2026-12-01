@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+PackageIdentifier: Peota.Zukai
+PackageVersion: 0.2.0
+PackageLocale: en-US
+Publisher: peota
+PublisherUrl: https://github.com/peota
+PublisherSupportUrl: https://github.com/peota/zukai/issues
+PackageName: Zukai
+PackageUrl: https://github.com/peota/zukai
+License: MIT
+LicenseUrl: https://github.com/peota/zukai/blob/main/LICENSE
+ShortDescription: A local-first workspace for engineers.
+Description: Keep notes, commands, sketches and data side by side in one tabbed app. Markdown, a code editor, Excalidraw canvases, CSV tables, PDFs, split view, git sync and a terminal. Everything stays as plain files on your own disk, with no account or cloud.
+Moniker: zukai
+Tags:
+  - notes
+  - scratchpad
+  - markdown
+  - excalidraw
+  - csv
+  - code-editor
+  - developer-tools
+  - local-first
+ReleaseNotesUrl: https://github.com/peota/zukai/releases/tag/v0.2.0
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0
