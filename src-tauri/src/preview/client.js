@@ -47,17 +47,19 @@
         location.reload();
         return;
       }
-      if (mod && !e.shiftKey && k === "p") {
-        e.preventDefault();
-        return;
-      }
       if (
         mod &&
         ("cxazy".indexOf(k) !== -1 || (k === "v" && !e.shiftKey)) &&
         k.length === 1
       )
         return;
-      if (/^F([1-9]|1[0-2])$/.test(e.key) || (mod && !NAV.test(e.key))) {
+      // Mod+P (Quick Open) falls through to here too: forwarded, so the
+      // page never prints. Ctrl+Tab cycles Tabs on every platform.
+      if (
+        /^F([1-9]|1[0-2])$/.test(e.key) ||
+        (mod && !NAV.test(e.key)) ||
+        (e.ctrlKey && e.key === "Tab" && !e.altKey && !e.metaKey)
+      ) {
         e.preventDefault();
         post({
           zukai: "key",

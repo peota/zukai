@@ -140,10 +140,43 @@ describe("preview client script", () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it("Ctrl+P is prevented and not forwarded", () => {
-    const e = key({ key: "p", ctrlKey: true });
-    expect(e.defaultPrevented).toBe(true);
+  it("Ctrl+P is forwarded and prevented", () => {
+    // Quick Open, and never the page's print dialog.
+    const a = key({ key: "p", code: "KeyP", ctrlKey: true });
+    const b = key({ key: "P", code: "KeyP", ctrlKey: true, shiftKey: true });
+    expect(a.defaultPrevented && b.defaultPrevented).toBe(true);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenCalledWith(
+      expect.objectContaining({ zukai: "key", key: "p", ctrlKey: true }),
+      "*",
+    );
+  });
+
+  it("Ctrl+Tab is forwarded", () => {
+    const a = key({ key: "Tab", code: "Tab", ctrlKey: true });
+    const b = key({ key: "Tab", code: "Tab", ctrlKey: true, shiftKey: true });
+    expect(a.defaultPrevented && b.defaultPrevented).toBe(true);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        zukai: "key",
+        key: "Tab",
+        code: "Tab",
+        ctrlKey: true,
+        shiftKey: true,
+      }),
+      "*",
+    );
+  });
+
+  it("plain Tab is left to the page", () => {
+    const a = key({ key: "Tab", code: "Tab" });
+    const b = key({ key: "Tab", code: "Tab", shiftKey: true });
+    // Ctrl+Alt+Tab and Cmd+Tab are the system's.
+    const c = key({ key: "Tab", code: "Tab", ctrlKey: true, altKey: true });
+    const d = key({ key: "Tab", code: "Tab", metaKey: true });
     expect(post).not.toHaveBeenCalled();
+    expect([a, b, c, d].some((e) => e.defaultPrevented)).toBe(false);
   });
 
   it("Ctrl+Backspace and Ctrl+ArrowLeft are left to the page", () => {

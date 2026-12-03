@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::files::grants::{canonical, key, link_out_on};
-use crate::preview::inject::inject;
+use crate::preview::inject::{CLIENT, CLIENT_PATH, inject};
 
 pub const EVENTS_PATH: &str = "/__zukai/events";
 
@@ -183,6 +183,9 @@ pub fn respond(req: &Req, site: &Site, alone_page: Option<&str>, ov: &dyn Overla
             body: Body::Events,
         };
     }
+    if segs.len() == 2 && format!("/{}/{}", segs[0], segs[1]) == CLIENT_PATH {
+        return ok("text/javascript; charset=utf-8", CLIENT.as_bytes().to_vec());
+    }
     let Some(root) = site.root.as_deref() else {
         return alone(&segs, site, alone_page, ov);
     };
@@ -224,7 +227,7 @@ fn alone(segs: &[String], site: &Site, alone_page: Option<&str>, ov: &dyn Overla
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::preview::inject::CLIENT;
+    use crate::preview::inject::{CLIENT, CLIENT_TAG};
     use std::collections::HashMap;
 
     struct Map(HashMap<String, String>);
@@ -430,9 +433,39 @@ mod tests {
     fn html_gets_client_script() {
         let (_t, site) = fixture();
         let html = text(&respond(&req("/index.html"), &site, None, &none()));
-        assert_eq!(html.matches(CLIENT).count(), 1);
+        assert_eq!(html.matches(CLIENT_TAG).count(), 1);
+        assert!(!html.contains(CLIENT));
         let js = text(&respond(&req("/js/app.js"), &site, None, &none()));
-        assert!(!js.contains(CLIENT));
+        assert!(!js.contains(CLIENT_TAG));
+    }
+
+    #[test]
+    fn serves_client_script() {
+        let (_t, site) = fixture();
+        let alone = Site {
+            port: 4000,
+            root: None,
+            entry: "/index.html".into(),
+            alone_file: None,
+        };
+        for site in [&site, &alone] {
+            let r = respond(&req("/__zukai/client.js"), site, None, &none());
+            assert_eq!(r.status, 200);
+            assert_eq!(r.content_type, Some("text/javascript; charset=utf-8"));
+            assert_eq!(text(&r), CLIENT);
+            // The same Host and Sec-Fetch rules as every other path.
+            let wrong_host = Req {
+                host: Some("localhost:4000"),
+                ..req("/__zukai/client.js")
+            };
+            assert_eq!(respond(&wrong_host, site, None, &none()).status, 403);
+            let cross = Req {
+                fetch_site: Some("cross-site"),
+                fetch_mode: Some("no-cors"),
+                ..req("/__zukai/client.js")
+            };
+            assert_eq!(respond(&cross, site, None, &none()).status, 403);
+        }
     }
 
     #[test]
@@ -451,7 +484,7 @@ mod tests {
             let r = respond(&req(p), &site, Some("scratchpad:x"), &ov);
             assert_eq!(r.status, 200);
             let t = text(&r);
-            assert!(t.starts_with("<p>pad</p><script>") && t.contains(CLIENT));
+            assert_eq!(t, format!("<p>pad</p>{CLIENT_TAG}"));
         }
         assert_eq!(
             respond(&req("/x.css"), &site, Some("scratchpad:x"), &ov).status,
@@ -471,7 +504,7 @@ mod tests {
         };
         let r = respond(&req("/index.html"), &site, Some(&key(&file)), &none());
         assert_eq!(r.status, 200);
-        assert!(text(&r).starts_with("<body>hi<script>"));
+        assert_eq!(text(&r), format!("<body>hi{CLIENT_TAG}</body>"));
     }
 
     #[test]

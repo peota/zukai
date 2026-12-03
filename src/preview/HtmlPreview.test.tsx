@@ -69,14 +69,49 @@ function post(data: unknown, origin: string, source?: Window | null) {
   });
 }
 
+/** `navigator.userActivation`, as WebView2 and WebKit report it. */
+function activation(isActive: boolean) {
+  Object.defineProperty(navigator, "userActivation", {
+    value: { isActive, hasBeenActive: isActive },
+    configurable: true,
+  });
+}
+
 beforeEach(() => {
+  // A real forwarded press: the window is focused, with a fresh gesture.
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  activation(true);
   api.previewOpen.mockReset();
   api.previewOverlay.mockClear();
   api.previewOpen.mockImplementation(async (t: PreviewTarget) =>
     site("path" in t && t.path.includes("other") ? 5002 : 5001),
   );
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  // @ts-expect-error removing the own-property stub
+  delete navigator.userActivation;
+});
+
+/** Posts each key from the focused frame; the keydowns that reached the App. */
+function forward(keys: Record<string, unknown>[]): KeyboardEvent[] {
+  frame().focus();
+  const seen: KeyboardEvent[] = [];
+  const onKey = (e: KeyboardEvent) => seen.push(e);
+  window.addEventListener("keydown", onKey);
+  for (const k of keys) post({ zukai: "key", ...k }, site(5001).origin);
+  window.removeEventListener("keydown", onKey);
+  return seen;
+}
+
+const ctrlShiftV = {
+  key: "V",
+  code: "KeyV",
+  ctrlKey: true,
+  metaKey: false,
+  altKey: false,
+  shiftKey: true,
+};
 
 describe("HtmlPreview", () => {
   it("renders the site in a sandboxed iframe", async () => {
@@ -263,6 +298,69 @@ describe("HtmlPreview", () => {
     ]) {
       post({ zukai: "open", url }, site(5001).origin);
     }
+    expect(onOpenLink).not.toHaveBeenCalled();
+  });
+
+  it("ignores forwarded keys without transient user activation", async () => {
+    setup();
+    await waitFor(() => expect(frame().src).toBe(site(5001).url));
+    // The control: with activation the same key reaches the App.
+    expect(forward([ctrlShiftV])).toHaveLength(1);
+    activation(false);
+    expect(forward([ctrlShiftV])).toEqual([]);
+  });
+
+  it("ignores forwarded keys while the window lacks focus", async () => {
+    setup();
+    await waitFor(() => expect(frame().src).toBe(site(5001).url));
+    vi.mocked(document.hasFocus).mockReturnValue(false);
+    expect(forward([ctrlShiftV])).toEqual([]);
+  });
+
+  it("never forwards terminal-starting commands", async () => {
+    setup();
+    await waitFor(() => expect(frame().src).toBe(site(5001).url));
+    const p = detectPlatform();
+    const keys = [
+      // Ctrl+` (toggle terminal) and Ctrl+Shift+` (new terminal).
+      { key: "`", code: "Backquote", ctrlKey: true },
+      { key: "~", code: "Backquote", ctrlKey: true, shiftKey: true },
+      // Mod+J (start agent menu), Mod+Shift+G (Git panel, runs git).
+      { key: "j", code: "KeyJ", ctrlKey: true },
+      { key: "j", code: "KeyJ", metaKey: true },
+      { key: "G", code: "KeyG", ctrlKey: true, shiftKey: true },
+      { key: "G", code: "KeyG", metaKey: true, shiftKey: true },
+    ];
+    const refused = ["newTerminal", "toggleTerminal", "agentMenu", "toggleGit"];
+    const types = keys.map(
+      (k) =>
+        matchShortcut(
+          {
+            shiftKey: false,
+            altKey: false,
+            ctrlKey: false,
+            metaKey: false,
+            ...k,
+          },
+          p,
+        )?.type,
+    );
+    // This platform reads each refused command from one of the keys.
+    for (const t of refused) expect(types).toContain(t);
+    const seen = forward(keys);
+    expect(
+      seen.filter((e) => refused.includes(matchShortcut(e, p)?.type ?? "")),
+    ).toEqual([]);
+  });
+
+  it("ignores open without transient user activation", async () => {
+    const { onOpenLink } = setup();
+    await waitFor(() => expect(frame().src).toBe(site(5001).url));
+    activation(false);
+    post({ zukai: "open", url: "https://x.test/" }, site(5001).origin);
+    activation(true);
+    vi.mocked(document.hasFocus).mockReturnValue(false);
+    post({ zukai: "open", url: "https://y.test/" }, site(5001).origin);
     expect(onOpenLink).not.toHaveBeenCalled();
   });
 

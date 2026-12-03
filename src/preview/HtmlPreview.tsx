@@ -45,6 +45,30 @@ function keyInit(d: Record<string, unknown>): KeyboardEventInit {
   };
 }
 
+/**
+ * Commands a page never runs, even with a real keypress: quitting, and
+ * whatever can start a process (a Terminal, an agent, git for the Git panel).
+ */
+const REFUSED: ReadonlySet<string> = new Set([
+  "quit",
+  "newTerminal",
+  "toggleTerminal",
+  "agentMenu",
+  "toggleGit",
+]);
+
+/**
+ * True while the user is acting in Zukai right now: the window is focused
+ * and a keypress or click is fresh. Where the WebView has no
+ * `navigator.userActivation`, focus alone has to do.
+ */
+function userGesture(): boolean {
+  const ua = (
+    navigator as Navigator & { userActivation?: { isActive: boolean } }
+  ).userActivation;
+  return document.hasFocus() && (ua ? ua.isActive : true);
+}
+
 /** A web URL the system browser may open; anything else (javascript:, file:, …) is null. */
 function webUrl(v: unknown): string | null {
   if (typeof v !== "string") return null;
@@ -122,14 +146,18 @@ export function HtmlPreview({
       const msg = d as Record<string, unknown>;
       if (msg.zukai === "key") {
         // The page's own scripts share its origin and can post this with no
-        // keypress: a real forwarded press always has the frame focused, and
-        // quit is never taken from a page.
-        if (document.activeElement !== frame.current) return;
+        // keypress: a real forwarded press has the focused window's frame
+        // focused and a fresh gesture. Quit and process-starting commands
+        // are never taken from a page.
+        if (!userGesture() || document.activeElement !== frame.current) return;
         const key = new KeyboardEvent("keydown", keyInit(msg));
-        if (matchShortcut(key, platform)?.type === "quit") return;
+        const type = matchShortcut(key, platform)?.type;
+        if (type && REFUSED.has(type)) return;
         // The App's own keydown handler runs it as if pressed in Zukai.
         window.dispatchEvent(key);
       } else if (msg.zukai === "open") {
+        // A popup needs a real click or keypress too.
+        if (!userGesture()) return;
         const url = webUrl(msg.url);
         if (url) open.current(url);
       }
