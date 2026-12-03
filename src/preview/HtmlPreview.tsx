@@ -26,7 +26,9 @@ export const PREVIEW_SANDBOX =
   "allow-scripts allow-same-origin allow-forms allow-modals";
 
 type Opened =
-  { key: string; site: PreviewSite } | { key: string; error: string };
+  | { key: string; site: PreviewSite }
+  /** `missing`: the page's file (or its granted folder) is gone. */
+  | { key: string; error: string; missing: boolean };
 
 const platform = detectPlatform();
 
@@ -94,6 +96,8 @@ export function HtmlPreview({
   const id = tab.id;
   const path = tab.file?.path ?? null;
   const key = `${id}\n${path ?? ""}`;
+  /** The File is gone from disk: nothing to serve until it's back. */
+  const missing = tab.file?.held === "missing";
   const [opened, setOpened] = useState<Opened | null>(null);
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -106,6 +110,7 @@ export function HtmlPreview({
   });
 
   useEffect(() => {
+    if (missing) return;
     let live = true;
     const target: PreviewTarget = path ? { path } : { scratchpad: id };
     // A Scratchpad's page is empty until its text is pushed: push it first,
@@ -124,14 +129,21 @@ export function HtmlPreview({
           report.current(id, site);
         },
         (err: unknown) => {
-          if (live) setOpened({ key, error: asFileError(err).message });
+          if (!live) return;
+          const e = asFileError(err);
+          // A Library File whose folder is gone is no longer granted.
+          setOpened({
+            key,
+            error: e.message,
+            missing: e.kind === "not_granted",
+          });
         },
       );
     return () => {
       live = false;
       report.current(id, null);
     };
-  }, [id, path, key, loadContent]);
+  }, [id, path, key, missing, loadContent]);
 
   const current = opened?.key === key ? opened : null;
   const site = current && "site" in current ? current.site : null;
@@ -166,6 +178,13 @@ export function HtmlPreview({
     return () => window.removeEventListener("message", onMessage);
   }, [site]);
 
+  if (missing || (current && "error" in current && current.missing)) {
+    return (
+      <div className="flex size-full items-center justify-center bg-editor px-6 text-center text-ui-sm text-muted">
+        <p>This page's file is missing.</p>
+      </div>
+    );
+  }
   if (current && "error" in current) {
     return (
       <div className="flex size-full flex-col items-center justify-center gap-1 bg-editor px-6 text-center text-ui-sm text-muted">

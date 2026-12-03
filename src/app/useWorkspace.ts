@@ -1381,7 +1381,7 @@ export function useWorkspace(): Workspace {
   };
 }
 
-/** Mod+Shift+V on a Markdown Tab. */
+/** Mod+Shift+V on a Markdown or HTML Tab. */
 const NEXT_PREVIEW = {
   edit: "split",
   split: "only",

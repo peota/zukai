@@ -17,8 +17,8 @@ export interface SplitHandleProps {
 }
 
 /**
- * A divider between two halves (the editor and its Markdown preview, or the
- * two Tabs of a Split): drag it, use the arrow keys, or double-click it for
+ * A divider between two halves (the editor and its Markdown or HTML preview,
+ * or the two Tabs of a Split): drag it, use the arrow keys, or double-click it for
  * an even split. It measures the row (or column) it's placed in, the parent
  * of its divider line.
  */

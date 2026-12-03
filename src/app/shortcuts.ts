@@ -24,7 +24,7 @@ export type Command =
   | { type: "openSettings" }
   /** Quick open: find a Library file by name and open it. */
   | { type: "quickOpen" }
-  /** A Markdown Tab: Edit → Split → Preview → Edit. */
+  /** A Markdown or HTML Tab: Edit → Split → Preview → Edit. */
   | { type: "togglePreview" }
   /** Splits the active Tab with the one active just before, or unsplits. */
   | { type: "toggleSplit" }

@@ -364,6 +364,37 @@ describe("HtmlPreview", () => {
     expect(onOpenLink).not.toHaveBeenCalled();
   });
 
+  it("shows the missing-file notice", async () => {
+    // A File whose file (or folder) is gone.
+    const gone = {
+      ...fileTab(),
+      file: { path: "C:\\site\\index.html", held: "missing" },
+    } as unknown as TabState;
+    const { rerenderTab, unmount } = setup(gone);
+    expect(
+      await screen.findByText("This page's file is missing."),
+    ).toBeTruthy();
+    expect(screen.queryByText("Can't start the preview")).toBeNull();
+    expect(screen.queryByTitle("HTML preview")).toBeNull();
+    expect(api.previewOpen).not.toHaveBeenCalled();
+    // Back on disk: the page opens.
+    rerenderTab(fileTab());
+    await waitFor(() => expect(frame().src).toBe(site(5001).url));
+    unmount();
+
+    // A Library File whose folder is gone is no longer granted.
+    api.previewOpen.mockRejectedValue({
+      kind: "not_granted",
+      message: "this path was not opened by the user",
+    });
+    setup();
+    expect(
+      await screen.findByText("This page's file is missing."),
+    ).toBeTruthy();
+    expect(screen.queryByText("Can't start the preview")).toBeNull();
+    expect(screen.queryByText(/not opened by the user/)).toBeNull();
+  });
+
   it("shows an error notice when the server can't start", async () => {
     api.previewOpen.mockRejectedValue({
       kind: "io",
