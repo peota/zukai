@@ -25,7 +25,7 @@ describe.each(policies)("%s", (name, policy) => {
     expect(policy, name).toBeTruthy();
     expect(policy?.["default-src"]).toBe("'self'");
     expect(policy?.["object-src"]).toBe("'none'");
-    expect(policy?.["frame-src"]).toBe("'none'");
+    expect(policy?.["frame-src"]).toBe("http://127.0.0.1:*");
   });
 
   it("names no network source", () => {
@@ -38,7 +38,9 @@ describe.each(policies)("%s", (name, policy) => {
         expect(source, where).not.toBe("*");
         expect(source, where).not.toBe("'unsafe-eval'");
         if (/^(https?|wss?):\/\//i.test(source)) {
-          expect(ALLOWED_HOSTS.has(source), where).toBe(true);
+          const loopbackFrame =
+            directive === "frame-src" && source === "http://127.0.0.1:*";
+          expect(ALLOWED_HOSTS.has(source) || loopbackFrame, where).toBe(true);
         }
       }
     }
@@ -47,4 +49,15 @@ describe.each(policies)("%s", (name, policy) => {
 
 it("the production policy allows no inline script", () => {
   expect(security.csp?.["script-src"]).not.toContain("'unsafe-inline'");
+});
+
+it("no capability grants a remote origin", () => {
+  const files = import.meta.glob("../src-tauri/capabilities/*.json", {
+    eager: true,
+    import: "default",
+  }) as Record<string, Record<string, unknown>>;
+  expect(Object.keys(files).length).toBeGreaterThan(0);
+  for (const [file, capability] of Object.entries(files)) {
+    expect(capability, file).not.toHaveProperty("remote");
+  }
 });

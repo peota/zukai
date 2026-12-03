@@ -33,7 +33,7 @@
         "worker-src": "'self' blob:",
         "object-src": "'none'",
         "base-uri": "'self'",
-        "frame-src": "'none'"
+        "frame-src": "http://127.0.0.1:*"
       },
       "devCsp": {
         "default-src": "'self'",
@@ -45,7 +45,7 @@
         "worker-src": "'self' blob:",
         "object-src": "'none'",
         "base-uri": "'self'",
-        "frame-src": "'none'"
+        "frame-src": "http://127.0.0.1:*"
       },
       "dangerousDisableAssetCspModification": ["style-src"]
     }
