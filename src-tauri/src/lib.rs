@@ -1,8 +1,8 @@
 pub mod commands;
 mod files;
 mod git;
-mod preview;
 pub mod library;
+mod preview;
 pub mod storage;
 pub mod terminal;
 

@@ -745,7 +745,10 @@ mod tests {
         let port = h.local_addr().port();
         let host = format!("127.0.0.1:{port}");
         let with = |path: &str, extra: &str| request_with(port, "GET", path, &host, extra);
-        for sw in ["Service-Worker: script\r\n", "Sec-Fetch-Dest: serviceworker\r\n"] {
+        for sw in [
+            "Service-Worker: script\r\n",
+            "Sec-Fetch-Dest: serviceworker\r\n",
+        ] {
             let (head, _) = with("/style.css", sw);
             assert!(head.starts_with("http/1.1 403"), "{head}");
         }

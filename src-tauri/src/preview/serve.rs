@@ -643,7 +643,15 @@ mod tests {
         page(&respond(&req("/index.html"), &alone, None, &none()));
         // A missing script or image stays a bare 404.
         for (p, dest) in [("/gone.css", None), ("/gone.js", Some("script"))] {
-            let r = respond(&Req { fetch_dest: dest, ..req(p) }, &site, None, &none());
+            let r = respond(
+                &Req {
+                    fetch_dest: dest,
+                    ..req(p)
+                },
+                &site,
+                None,
+                &none(),
+            );
             assert_eq!(r.status, 404);
             assert_eq!(r.content_type, Some(TEXT));
             assert!(bytes(&r).is_empty());
@@ -653,7 +661,10 @@ mod tests {
     #[test]
     fn refuses_service_worker_scripts() {
         let (_t, site) = fixture();
-        assert_eq!(respond(&req("/js/app.js"), &site, None, &none()).status, 200);
+        assert_eq!(
+            respond(&req("/js/app.js"), &site, None, &none()).status,
+            200
+        );
         let header = Req {
             service_worker: Some("script"),
             ..req("/js/app.js")

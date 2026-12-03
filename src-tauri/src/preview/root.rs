@@ -18,10 +18,14 @@ impl Broad {
         let canon = |p: Option<PathBuf>| p.and_then(|p| canonical(&p).ok());
         Broad {
             home: canon(dirs::home_dir()),
-            named: [dirs::desktop_dir(), dirs::download_dir(), dirs::document_dir()]
-                .into_iter()
-                .filter_map(canon)
-                .collect(),
+            named: [
+                dirs::desktop_dir(),
+                dirs::download_dir(),
+                dirs::document_dir(),
+            ]
+            .into_iter()
+            .filter_map(canon)
+            .collect(),
         }
     }
 
@@ -40,7 +44,9 @@ impl Broad {
 pub enum RootChoice {
     Folder(PathBuf),
     /// Only the file itself may be served; `refused` is the broad folder.
-    Alone { refused: PathBuf },
+    Alone {
+        refused: PathBuf,
+    },
 }
 
 /// `file` canonical; `granted` = the granted root holding it
@@ -56,7 +62,9 @@ pub fn choose_root(
     let Some(root) = granted else {
         // A root the user didn't choose: refuse broad folders.
         return if broad.refuses(dir) {
-            RootChoice::Alone { refused: dir.to_path_buf() }
+            RootChoice::Alone {
+                refused: dir.to_path_buf(),
+            }
         } else {
             RootChoice::Folder(dir.to_path_buf())
         };
@@ -100,7 +108,10 @@ mod tests {
         let home = base.join("home");
         let dl = home.join("Downloads");
         fs::create_dir_all(&dl).unwrap();
-        let broad = Broad { home: Some(home), named: vec![dl] };
+        let broad = Broad {
+            home: Some(home),
+            named: vec![dl],
+        };
         (tmp, base, broad)
     }
 
@@ -117,7 +128,10 @@ mod tests {
         let r = base.join("R");
         fs::create_dir_all(r.join("proj/.git")).unwrap();
         let f = file_in(&r.join("proj/site"), "index.html");
-        assert_eq!(choose_root(&f, Some(&r), false, &broad), RootChoice::Folder(r.join("proj")));
+        assert_eq!(
+            choose_root(&f, Some(&r), false, &broad),
+            RootChoice::Folder(r.join("proj"))
+        );
     }
 
     #[test]
@@ -126,7 +140,10 @@ mod tests {
         fs::create_dir_all(base.join(".git")).unwrap();
         let r = base.join("R");
         let f = file_in(&r.join("proj/site"), "index.html");
-        assert_eq!(choose_root(&f, Some(&r), false, &broad), RootChoice::Folder(r.join("proj")));
+        assert_eq!(
+            choose_root(&f, Some(&r), false, &broad),
+            RootChoice::Folder(r.join("proj"))
+        );
     }
 
     #[test]
@@ -134,7 +151,10 @@ mod tests {
         let (_t, base, broad) = setup();
         let r = base.join("R");
         let f = file_in(&r.join("proj/site"), "index.html");
-        assert_eq!(choose_root(&f, Some(&r), false, &broad), RootChoice::Folder(r.join("proj")));
+        assert_eq!(
+            choose_root(&f, Some(&r), false, &broad),
+            RootChoice::Folder(r.join("proj"))
+        );
     }
 
     #[test]
@@ -142,14 +162,20 @@ mod tests {
         let (_t, base, broad) = setup();
         let r = base.join("R");
         let f = file_in(&r, "index.html");
-        assert_eq!(choose_root(&f, Some(&r), false, &broad), RootChoice::Folder(r.clone()));
+        assert_eq!(
+            choose_root(&f, Some(&r), false, &broad),
+            RootChoice::Folder(r.clone())
+        );
     }
 
     #[test]
     fn outside_file_uses_its_folder() {
         let (_t, base, broad) = setup();
         let f = file_in(&base.join("X/site"), "index.html");
-        assert_eq!(choose_root(&f, None, false, &broad), RootChoice::Folder(base.join("X/site")));
+        assert_eq!(
+            choose_root(&f, None, false, &broad),
+            RootChoice::Folder(base.join("X/site"))
+        );
     }
 
     #[test]
@@ -157,15 +183,24 @@ mod tests {
         let (_t, base, broad) = setup();
         let dl = base.join("home").join("Downloads");
         let f = file_in(&dl, "r.html");
-        assert_eq!(choose_root(&f, None, false, &broad), RootChoice::Alone { refused: dl });
+        assert_eq!(
+            choose_root(&f, None, false, &broad),
+            RootChoice::Alone { refused: dl }
+        );
         let home = base.join("home");
         let f = file_in(&home, "r.html");
-        assert_eq!(choose_root(&f, None, false, &broad), RootChoice::Alone { refused: home });
+        assert_eq!(
+            choose_root(&f, None, false, &broad),
+            RootChoice::Alone { refused: home }
+        );
     }
 
     #[test]
     fn drive_root_is_alone() {
-        let broad = Broad { home: None, named: vec![] };
+        let broad = Broad {
+            home: None,
+            named: vec![],
+        };
         assert!(broad.refuses(Path::new("/")));
         #[cfg(windows)]
         assert!(broad.refuses(Path::new(r"C:\")));
@@ -178,15 +213,27 @@ mod tests {
         let r = base.join("Library");
         fs::create_dir_all(r.join(".git")).unwrap();
         let f = file_in(&r.join("proj/site"), "index.html");
-        assert_eq!(choose_root(&f, Some(&r), true, &broad), RootChoice::Folder(r.join("proj")));
+        assert_eq!(
+            choose_root(&f, Some(&r), true, &broad),
+            RootChoice::Folder(r.join("proj"))
+        );
         // A repository inside the Library still counts.
         fs::create_dir_all(r.join("proj/.git")).unwrap();
-        assert_eq!(choose_root(&f, Some(&r), true, &broad), RootChoice::Folder(r.join("proj")));
+        assert_eq!(
+            choose_root(&f, Some(&r), true, &broad),
+            RootChoice::Folder(r.join("proj"))
+        );
         let f = file_in(&r.join("notes/deep"), "a.html");
-        assert_eq!(choose_root(&f, Some(&r), true, &broad), RootChoice::Folder(r.join("notes")));
+        assert_eq!(
+            choose_root(&f, Some(&r), true, &broad),
+            RootChoice::Folder(r.join("notes"))
+        );
         // A page directly in the Library: the Library is the top.
         let f = file_in(&r, "top.html");
-        assert_eq!(choose_root(&f, Some(&r), true, &broad), RootChoice::Folder(r.clone()));
+        assert_eq!(
+            choose_root(&f, Some(&r), true, &broad),
+            RootChoice::Folder(r.clone())
+        );
     }
 
     #[test]
@@ -196,6 +243,9 @@ mod tests {
         let r = base.join("Repo");
         fs::create_dir_all(r.join(".git")).unwrap();
         let f = file_in(&r.join("proj/site"), "index.html");
-        assert_eq!(choose_root(&f, Some(&r), false, &broad), RootChoice::Folder(r.clone()));
+        assert_eq!(
+            choose_root(&f, Some(&r), false, &broad),
+            RootChoice::Folder(r.clone())
+        );
     }
 }
