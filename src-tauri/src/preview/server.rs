@@ -5,7 +5,7 @@ use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -13,7 +13,7 @@ use bytes::Bytes;
 use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt, Empty, Full};
 use hyper::body::{Frame, Incoming};
-use hyper::header::{CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, HOST};
+use hyper::header::{CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, HOST, LOCATION};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Request, Response};
@@ -28,11 +28,14 @@ use tokio::time::Instant;
 use super::OverlayMap;
 use super::serve::{Body, Req, Site, respond};
 use crate::files::FileError;
+use crate::files::grants::key;
 
 /// How long the watcher waits for a burst of changes to settle.
 pub const DEBOUNCE: Duration = Duration::from_millis(200);
 /// How often an idle event stream sends a comment, so it stays open.
 const PING_EVERY: Duration = Duration::from_secs(15);
+/// How long a site keeps watching after its last page leaves.
+pub const WATCH_GRACE: Duration = Duration::from_secs(2);
 
 const HELLO: &[u8] = b": hi\n\n";
 const RELOAD: &[u8] = b"data: reload\n\n";
@@ -40,15 +43,13 @@ const PING: &[u8] = b": ping\n\n";
 
 type Out = BoxBody<Bytes, Infallible>;
 
-/// A running site. It serves until dropped (in the app: until quit).
+/// A running site. It serves until dropped (in the app: until quit); its
+/// watcher runs only while a page listens (see `Watch`).
 pub struct SiteHandle {
     addr: SocketAddr,
     reload: broadcast::Sender<()>,
     listener: JoinHandle<()>,
-    /// The watched root; `None` for a lone page.
-    root: Option<PathBuf>,
-    /// `None` for a lone page, while paused, or if the root can't be watched.
-    watcher: Mutex<Option<Debouncer<RecommendedWatcher>>>,
+    watch: Arc<Watch>,
 }
 
 impl SiteHandle {
@@ -67,28 +68,22 @@ impl SiteHandle {
         let _ = self.reload.send(());
     }
 
-    /// Stops watching the root, closing its handles: Windows won't rename or
-    /// move a folder with a handle open inside it. Changes meanwhile are
-    /// not replayed.
+    /// Stops watching, closing the watcher's handles: Windows won't rename
+    /// or move a folder with a handle open inside it. Changes meanwhile are
+    /// not replayed. A page arriving while paused doesn't restart it.
     pub fn pause(&self) {
-        let old = self.watcher().take();
-        drop(old);
+        self.watch.pause();
     }
 
-    /// Watches the root again after `pause`. A root that is gone (renamed
-    /// away) stays unwatched.
+    /// Watches again after `pause`, if a page is listening. A root that is
+    /// gone (renamed away) stays unwatched.
     pub fn resume(&self) {
-        let Some(root) = &self.root else {
-            return;
-        };
-        let mut w = self.watcher();
-        if w.is_none() {
-            *w = watch(root, self.reload.clone());
-        }
+        self.watch.resume();
     }
 
-    fn watcher(&self) -> std::sync::MutexGuard<'_, Option<Debouncer<RecommendedWatcher>>> {
-        self.watcher.lock().unwrap_or_else(|e| e.into_inner())
+    #[cfg(test)]
+    pub fn watching(&self) -> bool {
+        self.watch.state().watcher.is_some()
     }
 
     #[cfg(test)]
@@ -103,17 +98,148 @@ impl Drop for SiteHandle {
     }
 }
 
+/// What a site watches for changes.
+enum Watched {
+    /// A root, recursively.
+    Root(PathBuf),
+    /// A lone page that is a File: its folder, for changes to it alone.
+    File(PathBuf),
+}
+
+/// A site's watcher. It runs only while a page listens to the event
+/// stream, so a folder holding a once-previewed root can be renamed from
+/// Explorer or a Terminal (Windows) soon after its pages close: it starts
+/// with the first subscriber and stops `WATCH_GRACE` after the last leaves.
+struct Watch {
+    /// `None` for a Scratchpad's page: nothing on disk to watch.
+    what: Option<Watched>,
+    reload: broadcast::Sender<()>,
+    state: Mutex<WatchState>,
+}
+
+#[derive(Default)]
+struct WatchState {
+    /// Open event streams.
+    subscribers: usize,
+    paused: bool,
+    /// Bumped by each subscription, so a stop it overtook does nothing.
+    generation: u64,
+    /// `None` while unwatched, or if the target can't be watched.
+    watcher: Option<Debouncer<RecommendedWatcher>>,
+}
+
+impl Watch {
+    fn state(&self) -> MutexGuard<'_, WatchState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Starts the watcher if a page listens and it isn't paused. Made under
+    /// the lock, so `pause` never returns with one being made: a recursive
+    /// watch on a large root takes a while, so call this off async threads.
+    fn start_if_wanted(&self) {
+        let Some(what) = &self.what else {
+            return;
+        };
+        let mut s = self.state();
+        if s.subscribers > 0 && !s.paused && s.watcher.is_none() {
+            s.watcher = what.watch(self.reload.clone());
+        }
+    }
+
+    /// A page started listening.
+    fn subscribe(self: &Arc<Self>) {
+        {
+            let mut s = self.state();
+            s.subscribers += 1;
+            s.generation += 1;
+        }
+        if self.what.is_some() {
+            let w = self.clone();
+            async_runtime::spawn_blocking(move || w.start_if_wanted());
+        }
+    }
+
+    /// A page stopped listening: the last one stops the watcher after the
+    /// grace period, unless another page arrives (a reload reconnects).
+    fn unsubscribe(self: &Arc<Self>) {
+        let generation = {
+            let mut s = self.state();
+            s.subscribers = s.subscribers.saturating_sub(1);
+            if s.subscribers > 0 {
+                return;
+            }
+            s.generation
+        };
+        let w = self.clone();
+        async_runtime::spawn(async move {
+            tokio::time::sleep(WATCH_GRACE).await;
+            let _ = async_runtime::spawn_blocking(move || {
+                let old = {
+                    let mut s = w.state();
+                    if s.subscribers > 0 || s.generation != generation {
+                        return;
+                    }
+                    s.watcher.take()
+                };
+                drop(old);
+            })
+            .await;
+        });
+    }
+
+    fn pause(&self) {
+        let old = {
+            let mut s = self.state();
+            s.paused = true;
+            s.watcher.take()
+        };
+        drop(old);
+    }
+
+    fn resume(&self) {
+        self.state().paused = false;
+        self.start_if_wanted();
+    }
+}
+
+impl Watched {
+    fn watch(&self, reload: broadcast::Sender<()>) -> Option<Debouncer<RecommendedWatcher>> {
+        match self {
+            Watched::Root(root) => watch_root(root, reload),
+            Watched::File(file) => watch_file(file, reload),
+        }
+    }
+}
+
+/// Counts one event stream for its site's `Watch` while it's open.
+struct Subscription(Arc<Watch>);
+
+impl Subscription {
+    fn new(watch: &Arc<Watch>) -> Subscription {
+        watch.subscribe();
+        Subscription(watch.clone())
+    }
+}
+
+impl Drop for Subscription {
+    fn drop(&mut self) {
+        self.0.unsubscribe();
+    }
+}
+
 /// What each connection needs.
 struct Shared {
     site: Site,
     alone_page: Option<String>,
     overlays: Arc<OverlayMap>,
     reload: broadcast::Sender<()>,
+    watch: Arc<Watch>,
 }
 
 /// Starts serving `site` on `127.0.0.1` at a port the OS picks (`site.port`
 /// is set to it). `alone_page` is the overlay key of a lone page. A site
-/// with a root gets a recursive watcher that reloads its pages.
+/// with a root watches it recursively, and a lone File page its file, while
+/// a page listens; a change reloads its pages.
 pub fn start_site(
     mut site: Site,
     alone_page: Option<String>,
@@ -124,20 +250,28 @@ pub fn start_site(
     let addr = listener.local_addr()?;
     site.port = addr.port();
     let (reload, _) = broadcast::channel(8);
-    let root = site.root.clone();
-    let watcher = root.as_deref().and_then(|r| watch(r, reload.clone()));
+    let what = match (&site.root, &site.alone_file) {
+        (Some(root), _) => Some(Watched::Root(root.clone())),
+        (None, Some(file)) => Some(Watched::File(file.clone())),
+        (None, None) => None,
+    };
+    let watch = Arc::new(Watch {
+        what,
+        reload: reload.clone(),
+        state: Mutex::default(),
+    });
     let shared = Arc::new(Shared {
         site,
         alone_page,
         overlays,
         reload: reload.clone(),
+        watch: watch.clone(),
     });
     Ok(SiteHandle {
         addr,
         reload,
         listener: async_runtime::spawn(accept(listener, shared)),
-        root,
-        watcher: Mutex::new(watcher),
+        watch,
     })
 }
 
@@ -171,10 +305,12 @@ async fn answer(shared: Arc<Shared>, req: Request<Incoming>) -> Result<Response<
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned)
     };
-    let (host, fetch_site, fetch_mode) = (
+    let (host, fetch_site, fetch_mode, fetch_dest, service_worker) = (
         header(HOST.as_str()),
         header("sec-fetch-site"),
         header("sec-fetch-mode"),
+        header("sec-fetch-dest"),
+        header("service-worker"),
     );
     let method = req.method().as_str().to_owned();
     let path = req
@@ -192,27 +328,36 @@ async fn answer(shared: Arc<Shared>, req: Request<Incoming>) -> Result<Response<
             host: host.as_deref(),
             fetch_site: fetch_site.as_deref(),
             fetch_mode: fetch_mode.as_deref(),
+            fetch_dest: fetch_dest.as_deref(),
+            service_worker: service_worker.as_deref(),
         };
         respond(&req, &s.site, s.alone_page.as_deref(), s.overlays.as_ref())
     })
     .await;
     let Ok(resp) = resp else {
-        return Ok(build(500, None, None, Empty::new().boxed()));
+        return Ok(build(500, None, None, None, Empty::new().boxed()));
     };
     // HEAD: the same status and headers, never a body.
     let (length, body) = match resp.body {
         Body::Bytes(b) if head => (Some(b.len()), Empty::new().boxed()),
         Body::Bytes(b) => (Some(b.len()), Full::new(Bytes::from(b)).boxed()),
         Body::Events if head => (None, Empty::new().boxed()),
-        Body::Events => (None, events(&shared.reload).boxed()),
+        Body::Events => (None, events(&shared.reload, &shared.watch).boxed()),
     };
-    Ok(build(resp.status, resp.content_type, length, body))
+    Ok(build(
+        resp.status,
+        resp.content_type,
+        resp.location.as_deref(),
+        length,
+        body,
+    ))
 }
 
 /// Every response: `no-store`, and never an `Access-Control-*` header.
 fn build(
     status: u16,
     content_type: Option<&str>,
+    location: Option<&str>,
     length: Option<usize>,
     body: Out,
 ) -> Response<Out> {
@@ -222,6 +367,9 @@ fn build(
     if let Some(ct) = content_type {
         r = r.header(CONTENT_TYPE, ct);
     }
+    if let Some(to) = location {
+        r = r.header(LOCATION, to);
+    }
     if let Some(n) = length {
         r = r.header(CONTENT_LENGTH, n);
     }
@@ -229,9 +377,12 @@ fn build(
 }
 
 /// The reload stream: a greeting, `data: reload` per broadcast and a ping
-/// when idle. Subscribes before returning, so the greeting proves it.
-fn events(reload: &broadcast::Sender<()>) -> EventBody {
+/// when idle. Subscribes before returning, so the greeting proves it; the
+/// stream counts as a page listening until hyper drops it (the page closed
+/// the connection).
+fn events(reload: &broadcast::Sender<()>, watch: &Arc<Watch>) -> EventBody {
     let mut rx = reload.subscribe();
+    let listening = Subscription::new(watch);
     let (tx, out) = mpsc::channel(4);
     async_runtime::spawn(async move {
         if tx.send(Bytes::from_static(HELLO)).await.is_err() {
@@ -253,10 +404,10 @@ fn events(reload: &broadcast::Sender<()>) -> EventBody {
             }
         }
     });
-    EventBody(out)
+    EventBody(out, listening)
 }
 
-struct EventBody(mpsc::Receiver<Bytes>);
+struct EventBody(mpsc::Receiver<Bytes>, #[allow(dead_code)] Subscription);
 
 impl hyper::body::Body for EventBody {
     type Data = Bytes;
@@ -270,22 +421,18 @@ impl hyper::body::Body for EventBody {
     }
 }
 
-/// A recursive watch on `root` that reloads its pages once changes settle.
-/// Changes inside `.git` are ignored: git rewrites its index on a status.
-/// `None` if the root can't be watched: the site still serves.
-fn watch(root: &Path, reload: broadcast::Sender<()>) -> Option<Debouncer<RecommendedWatcher>> {
-    let depth = root.components().count();
-    let in_git = move |p: &Path| {
-        p.components()
-            .skip(depth)
-            .any(|c| matches!(c, Component::Normal(n) if n == ".git"))
-    };
-    let mut debouncer = new_debouncer(DEBOUNCE, move |res: DebounceEventResult| {
+/// A debouncer that reloads `reload`'s pages once a burst of changes that
+/// `counts` accepts settles. Lost events count.
+fn debouncer(
+    reload: broadcast::Sender<()>,
+    counts: impl Fn(&Path) -> bool + Send + 'static,
+) -> Option<Debouncer<RecommendedWatcher>> {
+    new_debouncer(DEBOUNCE, move |res: DebounceEventResult| {
         let changed = match res {
             // `AnyContinuous` repeats during a burst: wait for it to settle.
             Ok(events) => events
                 .iter()
-                .any(|e| e.kind == DebouncedEventKind::Any && !in_git(&e.path)),
+                .any(|e| e.kind == DebouncedEventKind::Any && counts(&e.path)),
             // Events may have been lost.
             Err(_) => true,
         };
@@ -293,10 +440,36 @@ fn watch(root: &Path, reload: broadcast::Sender<()>) -> Option<Debouncer<Recomme
             let _ = reload.send(());
         }
     })
-    .ok()?;
+    .ok()
+}
+
+/// A recursive watch on `root` that reloads its pages once changes settle.
+/// Changes inside `.git` are ignored: git rewrites its index on a status.
+/// `None` if the root can't be watched: the site still serves.
+fn watch_root(root: &Path, reload: broadcast::Sender<()>) -> Option<Debouncer<RecommendedWatcher>> {
+    let depth = root.components().count();
+    let in_git = move |p: &Path| {
+        p.components()
+            .skip(depth)
+            .any(|c| matches!(c, Component::Normal(n) if n == ".git"))
+    };
+    let mut debouncer = debouncer(reload, move |p| !in_git(p))?;
     debouncer
         .watcher()
         .watch(root, RecursiveMode::Recursive)
+        .ok()?;
+    Some(debouncer)
+}
+
+/// A watch on `file`'s folder, not recursive, that reloads its page when
+/// `file` itself changes (an editor's save-by-rename included).
+fn watch_file(file: &Path, reload: broadcast::Sender<()>) -> Option<Debouncer<RecommendedWatcher>> {
+    let dir = file.parent()?;
+    let wanted = key(file);
+    let mut debouncer = debouncer(reload, move |p| key(p) == wanted)?;
+    debouncer
+        .watcher()
+        .watch(dir, RecursiveMode::NonRecursive)
         .ok()?;
     Some(debouncer)
 }
@@ -341,10 +514,21 @@ mod tests {
 
     /// One request with `Connection: close`: the head (lowercased) and body.
     fn request(port: u16, method: &str, path: &str, host: &str) -> (String, Vec<u8>) {
+        request_with(port, method, path, host, "")
+    }
+
+    /// `request` with `extra` header lines, each ending in `\r\n`.
+    fn request_with(
+        port: u16,
+        method: &str,
+        path: &str,
+        host: &str,
+        extra: &str,
+    ) -> (String, Vec<u8>) {
         let mut s = connect(port);
         write!(
             s,
-            "{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{extra}Connection: close\r\n\r\n"
         )
         .unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -437,6 +621,32 @@ mod tests {
             assert!(head.contains("cache-control: no-store"), "{head}");
             assert!(!head.contains("access-control-"), "{head}");
         }
+    }
+
+    #[test]
+    fn passes_request_headers_and_location() {
+        let (_t, root) = fixture();
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(root.join("sub/index.html"), "s").unwrap();
+        let h = start_site(folder_site(&root), None, Arc::default()).unwrap();
+        let port = h.local_addr().port();
+        let host = format!("127.0.0.1:{port}");
+        let with = |path: &str, extra: &str| request_with(port, "GET", path, &host, extra);
+        for sw in ["Service-Worker: script\r\n", "Sec-Fetch-Dest: serviceworker\r\n"] {
+            let (head, _) = with("/style.css", sw);
+            assert!(head.starts_with("http/1.1 403"), "{head}");
+        }
+        let (head, body) = with("/gone", "Sec-Fetch-Dest: iframe\r\n");
+        assert!(head.starts_with("http/1.1 404"), "{head}");
+        assert!(
+            head.contains("content-type: text/html; charset=utf-8"),
+            "{head}"
+        );
+        assert_eq!(body, crate::preview::serve::NOT_FOUND_HTML.as_bytes());
+        let (head, _) = get(port, "/sub?a=1");
+        assert!(head.starts_with("http/1.1 301"), "{head}");
+        assert!(head.contains("\r\nlocation: /sub/?a=1"), "{head}");
+        assert!(head.contains("cache-control: no-store"), "{head}");
     }
 
     #[test]
@@ -702,6 +912,10 @@ mod tests {
         std::fs::write(root.join("index.html"), "<body>hi</body>").unwrap();
         let previews = Previews::default();
         let port = open_index(&previews, &root);
+        // A page listening, so the watcher runs.
+        let _page = events(port);
+        let site = previews.sites().get(&key(&root)).unwrap().clone();
+        assert!(until(Duration::from_secs(2), || site.watching()));
         let (from, to) = (base.join("proj"), base.join("renamed"));
         let rename = || std::fs::rename(&from, &to).map_err(FileError::from);
         // The premise: with the watcher running, Windows refuses.
@@ -748,5 +962,130 @@ mod tests {
             );
         }
         assert!(seen, "no reload within 2 s ({n} writes)");
+    }
+
+    /// True once `cond` holds, checked until `wait` passes.
+    fn until(wait: Duration, cond: impl Fn() -> bool) -> bool {
+        let deadline = Instant::now() + wait;
+        while Instant::now() < deadline {
+            if cond() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        cond()
+    }
+
+    /// Writes `file` until the stream `s` sees a reload (a watch may take a
+    /// moment to arm), for up to 2 s.
+    fn write_until_reload(s: &mut TcpStream, file: &Path) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut n = 0;
+        while Instant::now() < deadline {
+            n += 1;
+            std::fs::write(file, format!("<p>{n}</p>")).unwrap();
+            if read_until(s, "data: reload\n\n", Duration::from_millis(400)) {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn watcher_starts_on_first_subscriber() {
+        let (_t, root) = fixture();
+        let h = start_site(folder_site(&root), None, Arc::default()).unwrap();
+        let mut rx = h.subscribe();
+        // No page listening: a disk change reloads nothing.
+        std::fs::write(root.join("style.css"), "p{color:red}").unwrap();
+        std::thread::sleep(DEBOUNCE * 4);
+        assert!(rx.try_recv().is_err(), "reloaded with no subscriber");
+        assert!(!h.watching());
+        let mut s = events(h.local_addr().port());
+        assert!(until(Duration::from_secs(2), || h.watching()));
+        assert!(write_until_reload(&mut s, &root.join("style.css")));
+    }
+
+    #[test]
+    fn watcher_stops_when_last_subscriber_leaves() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = canonical(tmp.path()).unwrap();
+        let root = base.join("proj").join("site");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("index.html"), "<body>hi</body>").unwrap();
+        let h = start_site(folder_site(&root), None, Arc::default()).unwrap();
+        let port = h.local_addr().port();
+        let (a, b) = (events(port), events(port));
+        assert!(until(Duration::from_secs(2), || h.watching()));
+        let (from, to) = (base.join("proj"), base.join("renamed"));
+        #[cfg(windows)]
+        assert!(
+            std::fs::rename(&from, &to).is_err(),
+            "expected the watcher to hold the folder open"
+        );
+        // One page leaving is not the last.
+        drop(a);
+        std::thread::sleep(WATCH_GRACE + Duration::from_millis(500));
+        assert!(h.watching(), "stopped with a page still listening");
+        // The last one: still watching within the grace period (a reload
+        // reconnects in it), stopped after it.
+        let left = Instant::now();
+        drop(b);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(h.watching(), "stopped before the grace period");
+        assert!(until(WATCH_GRACE + Duration::from_secs(3), || !h.watching()));
+        assert!(left.elapsed() >= WATCH_GRACE);
+        std::fs::rename(&from, &to).unwrap();
+        // The listener stays: its root is gone, so a 404.
+        let (head, _) = get(port, "/index.html");
+        assert!(head.starts_with("http/1.1 404"), "{head}");
+    }
+
+    #[test]
+    fn paused_site_stays_unwatched_until_resume() {
+        let (_t, root) = fixture();
+        let h = start_site(folder_site(&root), None, Arc::default()).unwrap();
+        let port = h.local_addr().port();
+        // Resumed with no page listening: still nothing to watch for.
+        h.pause();
+        h.resume();
+        assert!(!h.watching());
+        let first = events(port);
+        assert!(until(Duration::from_secs(2), || h.watching()));
+        h.pause();
+        assert!(!h.watching());
+        // A page arriving while paused doesn't restart it.
+        let _second = events(port);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!h.watching(), "a subscriber restarted a paused watcher");
+        h.resume();
+        assert!(h.watching());
+        drop(first);
+    }
+
+    #[test]
+    fn alone_file_change_triggers_reload() {
+        let (_t, root) = fixture();
+        let file = root.join("page.html");
+        std::fs::write(&file, "<p>0</p>").unwrap();
+        let site = Site {
+            port: 0,
+            root: None,
+            entry: "/index.html".into(),
+            alone_file: Some(file.clone()),
+        };
+        let h = start_site(site, Some(key(&file)), Arc::default()).unwrap();
+        assert!(!h.watching());
+        let mut s = events(h.local_addr().port());
+        assert!(write_until_reload(&mut s, &file));
+        // Settle, then a sibling's change reloads nothing.
+        read_until(&mut s, "never", DEBOUNCE * 4);
+        std::fs::write(root.join("style.css"), "p{color:blue}").unwrap();
+        assert!(!read_until(&mut s, "data: reload\n\n", DEBOUNCE * 4));
+        // Paused like a root's watcher.
+        h.pause();
+        assert!(!h.watching());
+        h.resume();
+        assert!(h.watching());
     }
 }

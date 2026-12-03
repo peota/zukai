@@ -14,6 +14,10 @@ pub struct Req<'a> {
     pub host: Option<&'a str>,
     pub fetch_site: Option<&'a str>,
     pub fetch_mode: Option<&'a str>,
+    /// `Sec-Fetch-Dest`.
+    pub fetch_dest: Option<&'a str>,
+    /// `Service-Worker`: `script` when registering a service worker.
+    pub service_worker: Option<&'a str>,
 }
 
 pub enum Body {
@@ -25,6 +29,8 @@ pub enum Body {
 pub struct Resp {
     pub status: u16,
     pub content_type: Option<&'static str>,
+    /// The `Location` of a redirect.
+    pub location: Option<String>,
     pub body: Body,
 }
 
@@ -46,12 +52,23 @@ pub trait Overlays {
 }
 
 const TEXT: &str = "text/plain; charset=utf-8";
+const HTML: &str = "text/html; charset=utf-8";
+
+/// The body of a 404 for a page: quiet, and dark in the dark theme.
+pub const NOT_FOUND_HTML: &str = "<!doctype html><meta name=\"color-scheme\" content=\"light dark\"><title>Not found</title><p style=\"font:13px system-ui;opacity:.6;padding:16px\">Not found</p>";
 
 fn plain(status: u16) -> Resp {
     Resp {
         status,
         content_type: Some(TEXT),
+        location: None,
         body: Body::Bytes(Vec::new()),
+    }
+}
+
+impl Resp {
+    fn with_status(self, status: u16) -> Resp {
+        Resp { status, ..self }
     }
 }
 
@@ -59,6 +76,7 @@ fn ok(content_type: &'static str, bytes: Vec<u8>) -> Resp {
     Resp {
         status: 200,
         content_type: Some(content_type),
+        location: None,
         body: Body::Bytes(bytes),
     }
 }
@@ -159,12 +177,66 @@ fn from_disk(path: &Path) -> Resp {
     }
 }
 
+/// The raw path without its query or fragment.
+fn raw_path<'a>(req: &Req<'a>) -> &'a str {
+    req.path.split(['?', '#']).next().unwrap_or("")
+}
+
+/// True if the request is for a page: a navigation, or a path that names
+/// an HTML file or a directory.
+fn wants_page(req: &Req) -> bool {
+    if matches!(req.fetch_dest, Some("document" | "iframe")) {
+        return true;
+    }
+    let p = raw_path(req).to_ascii_lowercase();
+    p.is_empty() || p.ends_with('/') || p.ends_with(".html") || p.ends_with(".htm")
+}
+
+/// A 301 to the directory `segs` with a trailing slash, keeping the query.
+/// Built from the decoded parts, so it never leaves the site.
+fn to_directory(req: &Req, segs: &[String]) -> Resp {
+    let mut to = String::new();
+    for s in segs {
+        to.push('/');
+        for b in s.bytes() {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                to.push(b as char);
+            } else {
+                to.push_str(&format!("%{b:02X}"));
+            }
+        }
+    }
+    to.push('/');
+    let path = req.path.split('#').next().unwrap_or("");
+    if let Some(q) = path.find('?') {
+        to.push_str(&path[q..]);
+    }
+    Resp {
+        status: 301,
+        content_type: Some(TEXT),
+        location: Some(to),
+        body: Body::Bytes(Vec::new()),
+    }
+}
+
 pub fn respond(req: &Req, site: &Site, alone_page: Option<&str>, ov: &dyn Overlays) -> Resp {
+    let r = route(req, site, alone_page, ov);
+    if r.status == 404 && wants_page(req) {
+        return ok(HTML, NOT_FOUND_HTML.as_bytes().to_vec()).with_status(404);
+    }
+    r
+}
+
+fn route(req: &Req, site: &Site, alone_page: Option<&str>, ov: &dyn Overlays) -> Resp {
     if req.host != Some(format!("127.0.0.1:{}", site.port).as_str()) {
         return plain(403);
     }
     if req.method != "GET" && req.method != "HEAD" {
         return plain(405);
+    }
+    // A service worker would outlive the page and serve stale files.
+    if req.service_worker == Some("script") || req.fetch_dest == Some("serviceworker") {
+        return plain(403);
     }
     if matches!(req.fetch_site, Some("cross-site" | "same-site"))
         && req.fetch_mode != Some("navigate")
@@ -180,6 +252,7 @@ pub fn respond(req: &Req, site: &Site, alone_page: Option<&str>, ov: &dyn Overla
         return Resp {
             status: 200,
             content_type: Some("text/event-stream"),
+            location: None,
             body: Body::Events,
         };
     }
@@ -193,6 +266,10 @@ pub fn respond(req: &Req, site: &Site, alone_page: Option<&str>, ov: &dyn Overla
         return plain(404);
     };
     if file.is_dir() {
+        // Relative links in its index resolve against the directory.
+        if !segs.is_empty() && !raw_path(req).ends_with('/') {
+            return to_directory(req, &segs);
+        }
         let mut with_index = segs;
         with_index.push("index.html".to_string());
         match resolve(root, &with_index) {
@@ -248,6 +325,8 @@ mod tests {
             host: Some("127.0.0.1:4000"),
             fetch_site: None,
             fetch_mode: None,
+            fetch_dest: None,
+            service_worker: None,
         }
     }
 
@@ -532,6 +611,81 @@ mod tests {
             let r = respond(&req(p), &site, None, &none());
             assert!(r.content_type.is_some(), "{p}");
         }
+    }
+
+    #[test]
+    fn html_404_respects_color_scheme() {
+        let (_t, site) = fixture();
+        let alone = Site {
+            port: 4000,
+            root: None,
+            entry: "/index.html".into(),
+            alone_file: Some(site.root.as_ref().unwrap().join("gone.html")),
+        };
+        let page = |r: &Resp| {
+            assert_eq!(r.status, 404);
+            assert_eq!(r.content_type, Some("text/html; charset=utf-8"));
+            assert_eq!(text(r), NOT_FOUND_HTML);
+        };
+        assert!(NOT_FOUND_HTML.contains(r#"<meta name="color-scheme" content="light dark">"#));
+        // By extension, by directory, and by navigation destination.
+        for p in ["/gone.html", "/sub/Gone.HTM", "/empty/", "/gone/"] {
+            page(&respond(&req(p), &site, None, &none()));
+        }
+        for dest in ["document", "iframe"] {
+            let r = Req {
+                fetch_dest: Some(dest),
+                ..req("/gone")
+            };
+            page(&respond(&r, &site, None, &none()));
+        }
+        // A lone page whose file is gone.
+        page(&respond(&req("/index.html"), &alone, None, &none()));
+        // A missing script or image stays a bare 404.
+        for (p, dest) in [("/gone.css", None), ("/gone.js", Some("script"))] {
+            let r = respond(&Req { fetch_dest: dest, ..req(p) }, &site, None, &none());
+            assert_eq!(r.status, 404);
+            assert_eq!(r.content_type, Some(TEXT));
+            assert!(bytes(&r).is_empty());
+        }
+    }
+
+    #[test]
+    fn refuses_service_worker_scripts() {
+        let (_t, site) = fixture();
+        assert_eq!(respond(&req("/js/app.js"), &site, None, &none()).status, 200);
+        let header = Req {
+            service_worker: Some("script"),
+            ..req("/js/app.js")
+        };
+        assert_eq!(respond(&header, &site, None, &none()).status, 403);
+        let dest = Req {
+            fetch_dest: Some("serviceworker"),
+            ..req("/js/app.js")
+        };
+        assert_eq!(respond(&dest, &site, None, &none()).status, 403);
+    }
+
+    #[test]
+    fn directory_without_slash_redirects() {
+        let (_t, site) = fixture();
+        let root = site.root.as_ref().unwrap();
+        std::fs::create_dir_all(root.join("sub dir")).unwrap();
+        std::fs::write(root.join("sub dir/index.html"), "sub").unwrap();
+        for (p, to) in [
+            ("/sub%20dir", "/sub%20dir/"),
+            ("/sub%20dir?v=1&x", "/sub%20dir/?v=1&x"),
+            ("/js", "/js/"),
+        ] {
+            let r = respond(&req(p), &site, None, &none());
+            assert_eq!(r.status, 301, "{p}");
+            assert_eq!(r.location.as_deref(), Some(to), "{p}");
+        }
+        let r = respond(&req("/sub%20dir/"), &site, None, &none());
+        assert_eq!((r.status, r.location.is_none()), (200, true));
+        assert!(text(&r).starts_with("sub"));
+        assert_eq!(respond(&req("/"), &site, None, &none()).status, 200);
+        assert_eq!(respond(&req(""), &site, None, &none()).status, 200);
     }
 
     #[test]

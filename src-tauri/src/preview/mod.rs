@@ -71,7 +71,8 @@ impl Overlays for OverlayMap {
 }
 
 /// Managed state: the overlays and the running sites. A site starts on the
-/// first `preview_open` for its root and runs until quit.
+/// first `preview_open` for its root and its port stays until quit; its
+/// watcher runs only while a page listens (`server::Watch`).
 #[derive(Default)]
 pub struct Previews {
     overlays: Arc<OverlayMap>,
@@ -94,8 +95,8 @@ impl Previews {
         if let Some(h) = self.sites().get(&site_key) {
             return Ok(h.origin());
         }
-        // Started without the lock: watching a large root takes a while,
-        // and overlay pushes must not wait for it.
+        // Started without the lock: binding takes a moment, and overlay
+        // pushes must not wait for it.
         let ours = Arc::new(start_site(site(), alone_page, self.overlays.clone())?);
         // Another call may have started the same site meanwhile: the first
         // one in wins, so a root keeps one origin. Ours stops when dropped,
@@ -168,15 +169,15 @@ impl Previews {
         })
     }
 
-    /// Stops every root's watcher, so Zukai can rename, move or trash a
-    /// folder holding a Preview root (Windows). See `resume`.
+    /// Stops every site's watcher, so Zukai can rename, move or trash a
+    /// folder holding a Preview root or lone page (Windows). See `resume`.
     pub fn pause(&self) {
         for h in self.handles() {
             h.pause();
         }
     }
 
-    /// Watches the roots again after `pause`.
+    /// Watches again after `pause`, for sites with a page listening.
     pub fn resume(&self) {
         for h in self.handles() {
             h.resume();
