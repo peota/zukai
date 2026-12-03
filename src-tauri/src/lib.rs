@@ -1,6 +1,9 @@
 pub mod commands;
 mod files;
 mod git;
+// Unused until Task 3 wires the Preview server in; Task 3 removes this allow.
+#[allow(dead_code)]
+mod preview;
 pub mod library;
 pub mod storage;
 pub mod terminal;
