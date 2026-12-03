@@ -77,7 +77,8 @@ describe("session file", () => {
       terminalPosition: "bottom" as const,
       terminalHeight: 280,
       terminalWidth: 480,
-      gitWidth: 320,
+      gitWidth: 380,
+      diffLayout: "split" as const,
     };
     const json = JSON.stringify(
       toSessionFile(ws, DEFAULT_SIDEBAR, 13, settings),

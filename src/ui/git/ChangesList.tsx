@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import type { Change, ChangeStatus } from "../../git/api";
 import { joinRel } from "../../git/paths";
 import type { DiffTarget } from "../../model/types";
+import { fileIcon, Icon } from "../icons";
 import { Menu, type MenuItem } from "../Menu";
 import { SectionHeading } from "../SectionHeading";
 
@@ -14,6 +15,15 @@ const LETTER: Record<ChangeStatus, string> = {
   deleted: "D",
   renamed: "R",
   conflicted: "U",
+};
+
+/** The status ink (`--z-git-*`), for the letter and the file name. */
+const INK: Record<ChangeStatus, string> = {
+  modified: "text-git-modified",
+  added: "text-git-added",
+  deleted: "text-git-deleted",
+  renamed: "text-git-renamed",
+  conflicted: "text-git-conflicted",
 };
 
 const NAME: Record<ChangeStatus, string> = {
@@ -104,7 +114,7 @@ export function ChangesList({
     >
       <SectionHeading label="CHANGES">
         {sorted && sorted.length > 0 && (
-          <span className="pr-1.5 font-normal tracking-normal tabular-nums">
+          <span className="mr-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-row-sel px-1.5 font-medium tracking-normal text-muted tabular-nums">
             {sorted.length}
           </span>
         )}
@@ -164,28 +174,43 @@ export function ChangesList({
                       showMenu(c, e.clientX, e.clientY, li);
                     }
                   }}
-                  className="flex h-[30px] cursor-default items-center gap-2 rounded-[6px] px-2 whitespace-nowrap outline-none hover:bg-row-hover focus-visible:shadow-[inset_0_0_0_1px_var(--z-accent-soft)]"
+                  className="flex h-7 cursor-default items-center gap-2 rounded-[6px] pr-2 pl-2 whitespace-nowrap outline-none hover:bg-row-hover focus-visible:shadow-[inset_0_0_0_1px_var(--z-focus)]"
                 >
+                  <Icon
+                    name={fileIcon(name)}
+                    size={15}
+                    className="text-faint"
+                  />
+                  {/* VS Code's row: the name in its status ink, its folder
+                      dim beside it, the letter at the end. */}
                   <span
-                    aria-hidden="true"
                     className={
-                      "w-3.5 shrink-0 text-center text-ui-sm font-semibold " +
-                      (c.status === "conflicted" ? "text-danger" : "text-muted")
+                      "min-w-0 shrink truncate " +
+                      INK[c.status] +
+                      (c.status === "deleted"
+                        ? " line-through decoration-1 opacity-90"
+                        : "")
                     }
                   >
-                    {LETTER[c.status]}
-                  </span>
-                  <span className="min-w-0 shrink truncate text-text">
                     {name}
                   </span>
                   {parent && (
                     // Truncated from the left: the nearest folders stay
-                    // visible. Never a sliver; in a narrow sidebar the
+                    // visible. Never a sliver; in a narrow panel the
                     // tooltip has it.
-                    <span className="ml-auto min-w-8 flex-1 truncate text-right text-ui-sm text-faint [direction:rtl] @max-[220px]:hidden">
+                    <span className="min-w-14 flex-1 truncate text-left text-ui-sm text-faint [direction:rtl] @max-[300px]:hidden">
                       <bdi>{parent}</bdi>
                     </span>
                   )}
+                  <span
+                    aria-hidden="true"
+                    className={
+                      "ml-auto w-3 shrink-0 text-center text-ui-sm font-semibold " +
+                      INK[c.status]
+                    }
+                  >
+                    {LETTER[c.status]}
+                  </span>
                 </li>
               );
             })}

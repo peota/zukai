@@ -42,7 +42,8 @@ describe("SettingsDialog", () => {
         terminalPosition: "bottom",
         terminalHeight: 280,
         terminalWidth: 480,
-        gitWidth: 320,
+        gitWidth: 380,
+        diffLayout: "split",
       },
       fontSize: 18,
     });

@@ -703,6 +703,8 @@ export default function App() {
       revealLabel={REVEAL_LABEL}
       previewSplit={w.settings.previewSplit}
       onPreviewSplit={(r) => w.setSettings({ previewSplit: r })}
+      diffLayout={w.settings.diffLayout}
+      onDiffLayout={(l) => w.setSettings({ diffLayout: l })}
       feed={feed}
       onOpenLink={(url) =>
         void openUrl(url).catch(() => w.showNotice(`Can't open ${url}`))

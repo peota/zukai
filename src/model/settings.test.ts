@@ -9,6 +9,26 @@ describe("gitSync", () => {
   });
 });
 
+describe("gitWidth", () => {
+  it("defaults to 380, keeps a resized width and floors at the minimum", () => {
+    expect(DEFAULT_SETTINGS.gitWidth).toBe(380);
+    expect(parseSettings({ gitWidth: 450 }).gitWidth).toBe(450);
+    expect(parseSettings({ gitWidth: 200 }).gitWidth).toBe(380);
+  });
+
+  it("moves a session still on the old 320 default to the new one", () => {
+    expect(parseSettings({ gitWidth: 320 }).gitWidth).toBe(380);
+  });
+});
+
+describe("diffLayout", () => {
+  it("defaults to side by side and parses the two layouts only", () => {
+    expect(DEFAULT_SETTINGS.diffLayout).toBe("split");
+    expect(parseSettings({ diffLayout: "unified" }).diffLayout).toBe("unified");
+    expect(parseSettings({ diffLayout: "columns" }).diffLayout).toBe("split");
+  });
+});
+
 describe("parseSettings", () => {
   it("keeps valid values", () => {
     expect(
@@ -40,7 +60,8 @@ describe("parseSettings", () => {
       terminalPosition: "bottom",
       terminalHeight: 280,
       terminalWidth: 480,
-      gitWidth: 320,
+      gitWidth: 380,
+      diffLayout: "split",
     });
   });
 
@@ -72,7 +93,8 @@ describe("parseSettings", () => {
       terminalPosition: "bottom",
       terminalHeight: 280,
       terminalWidth: 480,
-      gitWidth: 320,
+      gitWidth: 380,
+      diffLayout: "split",
     });
   });
 });

@@ -10,6 +10,10 @@ export type DarkTheme = "graphite" | "midnight" | "solar-dark";
 /** The accent: selection, focus, links and checks, on every theme. */
 export type Accent = "blue" | "violet" | "green" | "orange" | "pink";
 
+/** A diff Tab's layout: the two sides in columns (as VS Code), or one inline column. */
+export type DiffLayout = "split" | "unified";
+export const DIFF_LAYOUTS: readonly DiffLayout[] = ["split", "unified"];
+
 export const LIGHT_THEMES: readonly LightTheme[] = ["paper", "solar-light"];
 export const DARK_THEMES: readonly DarkTheme[] = [
   "graphite",
@@ -54,6 +58,8 @@ export interface Settings {
   terminalWidth: number;
   /** The Git panel's width in px. */
   gitWidth: number;
+  /** How a diff Tab lays out the last commit and the disk. */
+  diffLayout: DiffLayout;
 }
 
 export type TerminalPosition = "bottom" | "side";
@@ -64,7 +70,9 @@ export const TERMINAL_POSITIONS: readonly TerminalPosition[] = [
 
 export const TERMINAL_MIN_HEIGHT = 120;
 export const TERMINAL_MIN_WIDTH = 240;
-export const GIT_MIN_WIDTH = 240;
+export const GIT_MIN_WIDTH = 280;
+/** The Git panel's old default width: a session still on it gets the new one. */
+const OLD_GIT_WIDTH = 320;
 
 /** A terminal size in whole pixels, at least `min` and at most 70% of `available`. */
 export function clampTerminalSize(
@@ -110,7 +118,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   terminalPosition: "bottom",
   terminalHeight: 280,
   terminalWidth: 480,
-  gitWidth: 320,
+  gitWidth: 380,
+  diffLayout: "split",
 });
 
 const THEMES: readonly string[] = ["system", "light", "dark"];
@@ -180,6 +189,10 @@ export function parseSettings(v: unknown): Settings {
       TERMINAL_MIN_WIDTH,
       d.terminalWidth,
     ),
-    gitWidth: storedSize(v.gitWidth, GIT_MIN_WIDTH, d.gitWidth),
+    gitWidth:
+      v.gitWidth === OLD_GIT_WIDTH
+        ? d.gitWidth
+        : storedSize(v.gitWidth, GIT_MIN_WIDTH, d.gitWidth),
+    diffLayout: oneOf(v.diffLayout, DIFF_LAYOUTS, d.diffLayout),
   };
 }

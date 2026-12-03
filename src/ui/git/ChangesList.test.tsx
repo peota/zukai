@@ -128,15 +128,28 @@ describe("ChangesList", () => {
     expect(screen.getByText("and 1 more files")).toBeTruthy();
   });
 
-  it("only the conflicted letter takes the danger color", () => {
+  it("inks each status's letter and name in its own color", () => {
     setup([
       { path: "a.md", status: "conflicted" },
       { path: "b.md", status: "modified" },
+      { path: "c.md", status: "added" },
+      { path: "d.md", status: "deleted" },
+      { path: "e.md", oldPath: "x.md", status: "renamed" },
     ]);
-    const [u, m] = rows();
-    expect(within(u).getByText("U").className).toContain("text-danger");
-    expect(within(m).getByText("M").className).toContain("text-muted");
-    expect(within(m).getByText("M").className).not.toContain("text-danger");
+    const ink = ["conflicted", "modified", "added", "deleted", "renamed"];
+    rows().forEach((li, i) => {
+      const letter = within(li).getByText("UMADR"[i]);
+      const name = within(li).getByText("abcde"[i] + ".md");
+      expect(letter.className).toContain(`text-git-${ink[i]}`);
+      expect(name.className).toContain(`text-git-${ink[i]}`);
+    });
+    // A deleted file's name is struck through, as in VS Code.
+    expect(within(rows()[3]).getByText("d.md").className).toContain(
+      "line-through",
+    );
+    expect(within(rows()[1]).getByText("b.md").className).not.toContain(
+      "line-through",
+    );
   });
 
   it("lists odd names verbatim", () => {

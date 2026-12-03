@@ -245,6 +245,24 @@
   );
 }
 
+/*
+ * A changed file's ink in the Git view, after VS Code's decorations: modified
+ * tan, added and renamed green, deleted red, conflicted the danger red. Softer
+ * than the diff's inks, since a whole list of names wears them.
+ */
+:root {
+  --z-git-modified: #8a5a00;
+  --z-git-added: #2f7d32;
+  --z-git-deleted: #c0362c;
+  --z-git-renamed: var(--z-git-added);
+  --z-git-conflicted: var(--z-danger);
+}
+:root[data-theme="dark"] {
+  --z-git-modified: #e2c08d;
+  --z-git-added: #73c991;
+  --z-git-deleted: #f0806f;
+}
+
 @theme inline {
   --color-editor: var(--z-editor);
   --color-chrome: var(--z-chrome);
@@ -262,6 +280,11 @@
   --color-danger: var(--z-danger);
   --color-danger-fg: var(--z-danger-fg);
   --color-warn: var(--z-warn);
+  --color-git-modified: var(--z-git-modified);
+  --color-git-added: var(--z-git-added);
+  --color-git-deleted: var(--z-git-deleted);
+  --color-git-renamed: var(--z-git-renamed);
+  --color-git-conflicted: var(--z-git-conflicted);
   --color-side: var(--z-side);
   --color-row-hover: var(--z-row-hover);
   --color-row-sel: var(--z-row-sel);
@@ -400,6 +423,35 @@ body {
 .z-diff .cm-editor .cm-content .cm-collapsedLines::before,
 .z-diff .cm-editor .cm-content .cm-collapsedLines::after {
   content: none;
+}
+
+/*
+ * Side by side (MergeView): the last commit on the left in the deleted inks,
+ * the disk on the right in the inserted ones, one scroll for the pair, a
+ * hairline between them, and VS Code's hatching where a side has no lines.
+ */
+.z-diff .cm-mergeView {
+  height: 100%;
+}
+.z-diff .cm-mergeViewEditor + .cm-mergeViewEditor {
+  border-left: 1px solid var(--z-hairline);
+}
+.z-diff .cm-editor.cm-merge-a .cm-content .cm-changedLine {
+  background-color: var(--z-diff-delete-line);
+}
+.z-diff .cm-editor.cm-merge-a .cm-content .cm-changedText {
+  background: var(--z-diff-delete-text);
+  border-radius: 2px;
+}
+.z-diff .cm-editor.cm-merge-a .cm-gutters .cm-changedLineGutter {
+  background: var(--z-diff-delete);
+}
+.z-diff .cm-mergeSpacer {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent 0 5px,
+    var(--z-hairline) 5px 6px
+  );
 }
 
 /* Scrollbars: thin, rounded, in the theme's ink. */

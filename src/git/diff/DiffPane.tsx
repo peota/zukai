@@ -5,9 +5,11 @@ import {
   Prec,
   type Extension,
 } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
-import { unifiedMergeView } from "@codemirror/merge";
+import { EditorView, lineNumbers } from "@codemirror/view";
+import { MergeView, unifiedMergeView } from "@codemirror/merge";
+import type { DiffLayout } from "../../model/settings";
 import type { DiffTarget } from "../../model/types";
+import { Radios } from "../../ui/Radios";
 import { languageOf } from "../../files/paths";
 import { loadLanguage } from "../../editor/languages";
 import { zukaiTheme } from "../../editor/theme";
@@ -24,6 +26,14 @@ import { DIFF_MAX_BYTES, normalizeEol } from "./diffText";
 /** How long a burst of disk changes in the folder settles before a re-read. */
 export const REFRESH_DEBOUNCE_MS = 300;
 
+/** Narrower than this, two columns are too cramped: the diff shows inline. */
+export const SPLIT_MIN_WIDTH = 640;
+
+const LAYOUTS: { id: DiffLayout; label: string }[] = [
+  { id: "split", label: "Side by side" },
+  { id: "unified", label: "Inline" },
+];
+
 export interface DiffPaneProps {
   target: DiffTarget;
   /** The editor's text size in px. */
@@ -32,6 +42,9 @@ export interface DiffPaneProps {
   onOpenFile(path: string): void;
   /** Both sides are read again whenever this changes (the folder's git status). */
   refreshKey?: unknown;
+  /** Side by side (the default) or inline. */
+  layout?: DiffLayout;
+  onLayout?(layout: DiffLayout): void;
 }
 
 /** What the pane shows. */
@@ -130,15 +143,18 @@ const fontSizeExt = (px: number): Extension =>
   Prec.highest(EditorView.theme({ "&": { fontSize: `${px}px` } }));
 
 /**
- * A diff Tab's area: the File's last commit against its text on disk, in a
- * read-only unified merge view, under a bar with Open file. Binary, too
- * large and unchanged Files show one line instead.
+ * A diff Tab's area: the File's last commit against its text on disk,
+ * read-only, side by side (as VS Code) or inline, under a bar with the
+ * layout switch and Open file. Binary, too large and unchanged Files show
+ * one line instead.
  */
 export function DiffPane({
   target,
   fontSize,
   onOpenFile,
   refreshKey,
+  layout = "split",
+  onLayout,
 }: DiffPaneProps) {
   const { folder, path, oldPath, status } = target;
   const [shown, setShown] = useState<Shown>({ kind: "loading" });
@@ -202,54 +218,95 @@ export function DiffPane({
   }, [path]);
   const langExt = language?.path === path ? language.ext : null;
 
+  /** The pane is too narrow for two columns (unknown until measured). */
+  const [narrow, setNarrow] = useState(false);
+  const pane = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = pane.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      const w = el.clientWidth;
+      if (w > 0) setNarrow(w < SPLIT_MIN_WIDTH);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   const host = useRef<HTMLDivElement>(null);
-  const view = useRef<EditorView | null>(null);
+  /** The shown editors: one inline, the last commit's and the disk's side by side. */
+  const views = useRef<EditorView[]>([]);
   const fontSizeRef = useRef(fontSize);
   const scrollTop = useRef(0);
   const [sizeSlot] = useState(() => new Compartment());
   const original = shown.kind === "diff" ? shown.original : null;
   const modified = shown.kind === "diff" ? shown.modified : null;
   const wholeFile = original === "" || modified === "";
+  // A whole File added or deleted would leave one column empty: inline.
+  const split = layout === "split" && !wholeFile && !narrow;
   useEffect(() => {
     if (original === null || modified === null || !langExt || !host.current) {
       return;
     }
-    const v = new EditorView({
-      parent: host.current,
-      state: EditorState.create({
-        doc: modified,
-        extensions: [
-          EditorState.readOnly.of(true),
-          zukaiTheme,
-          sizeSlot.of(fontSizeExt(fontSizeRef.current)),
-          langExt,
-          unifiedMergeView({
-            original,
-            mergeControls: false,
-            // A whole File added or deleted has no words to compare: its
-            // lines' ground says it, without a block on every line.
-            highlightChanges: !wholeFile,
-            collapseUnchanged: { margin: 3, minSize: 4 },
-          }),
-        ],
-      }),
-    });
-    view.current = v;
-    // A new text rebuilds the view: it stays where the reader was.
-    v.scrollDOM.scrollTop = scrollTop.current;
+    const base = [
+      EditorState.readOnly.of(true),
+      zukaiTheme,
+      sizeSlot.of(fontSizeExt(fontSizeRef.current)),
+      langExt,
+    ];
+    const collapseUnchanged = { margin: 3, minSize: 4 };
+    let scroller: HTMLElement;
+    let destroy: () => void;
+    if (split) {
+      // Each side numbers its own lines, and wraps: a column is half a Tab,
+      // and two side scrollbars would drift apart.
+      const side = [...base, lineNumbers(), EditorView.lineWrapping];
+      const m = new MergeView({
+        parent: host.current,
+        a: { doc: original, extensions: side },
+        b: { doc: modified, extensions: side },
+        collapseUnchanged,
+      });
+      views.current = [m.a, m.b];
+      // The pair scrolls as one, in the merge view's own box.
+      scroller = m.dom;
+      destroy = () => m.destroy();
+    } else {
+      const v = new EditorView({
+        parent: host.current,
+        state: EditorState.create({
+          doc: modified,
+          extensions: [
+            ...base,
+            unifiedMergeView({
+              original,
+              mergeControls: false,
+              // A whole File added or deleted has no words to compare: its
+              // lines' ground says it, without a block on every line.
+              highlightChanges: !wholeFile,
+              collapseUnchanged,
+            }),
+          ],
+        }),
+      });
+      views.current = [v];
+      scroller = v.scrollDOM;
+      destroy = () => v.destroy();
+    }
+    // A new text or layout rebuilds the view: it stays where the reader was.
+    scroller.scrollTop = scrollTop.current;
     return () => {
-      scrollTop.current = v.scrollDOM.scrollTop;
-      v.destroy();
-      view.current = null;
+      scrollTop.current = scroller.scrollTop;
+      destroy();
+      views.current = [];
     };
-  }, [original, modified, wholeFile, langExt, sizeSlot]);
+  }, [original, modified, wholeFile, split, langExt, sizeSlot]);
 
   useEffect(() => {
     if (fontSizeRef.current === fontSize) return;
     fontSizeRef.current = fontSize;
-    view.current?.dispatch({
-      effects: sizeSlot.reconfigure(fontSizeExt(fontSize)),
-    });
+    for (const v of views.current) {
+      v.dispatch({ effects: sizeSlot.reconfigure(fontSizeExt(fontSize)) });
+    }
   }, [fontSize, sizeSlot]);
 
   const message =
@@ -264,11 +321,21 @@ export function DiffPane({
             : null;
 
   return (
-    <div className="flex size-full flex-col">
+    <div ref={pane} className="flex size-full flex-col">
       <div className="flex h-9 shrink-0 select-none items-center gap-3 border-b border-hairline px-4 text-ui text-muted">
         <span className="min-w-0 flex-1 truncate" title={path}>
           {path}
         </span>
+        {shown.kind === "diff" && onLayout && !wholeFile && !narrow && (
+          <div className="shrink-0 text-ui-sm">
+            <Radios
+              label="Diff layout"
+              value={layout}
+              options={LAYOUTS}
+              onChange={onLayout}
+            />
+          </div>
+        )}
         {onDisk && (
           <button
             type="button"
@@ -282,7 +349,11 @@ export function DiffPane({
       </div>
       <div className="relative min-h-0 flex-1">
         {shown.kind === "diff" ? (
-          <div ref={host} className="z-diff size-full" />
+          <div
+            ref={host}
+            data-layout={split ? "split" : "unified"}
+            className="z-diff size-full"
+          />
         ) : message !== null ? (
           <div className="grid size-full select-none place-items-center px-6 text-center text-ui text-muted">
             {message}

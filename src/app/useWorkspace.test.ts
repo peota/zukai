@@ -520,7 +520,8 @@ describe("useWorkspace settings", () => {
       terminalPosition: "bottom",
       terminalHeight: 280,
       terminalWidth: 480,
-      gitWidth: 320,
+      gitWidth: 380,
+      diffLayout: "split",
     });
     act(() =>
       result.current.setSettings({

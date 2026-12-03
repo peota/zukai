@@ -23,6 +23,7 @@ import { SplitHandle } from "../markdown/SplitHandle";
 import { HtmlPreview, type HtmlPreviewProps } from "../preview/HtmlPreview";
 import { DiffPane } from "../git/diff/DiffPane";
 import type { FolderGit } from "../git/api";
+import type { DiffLayout } from "../model/settings";
 
 /** Milkdown stays out of the main bundle until a note is shown in Rich. */
 const RichEditor = lazy(() => import("../rich/RichEditor"));
@@ -80,6 +81,9 @@ export interface TabPaneProps
   gitStatus(folder: string): FolderGit | undefined;
   /** A diff Tab's Open file: the real File in a normal Tab. */
   onOpenFile(path: string): void;
+  /** Diff Tabs' layout (a Setting): side by side or inline. */
+  diffLayout: DiffLayout;
+  onDiffLayout(layout: DiffLayout): void;
   /** A Table Tab's rows, columns and Delimiter, from its grid. */
   onTableInfo?(id: string, info: TableInfo | null): void;
   /** This Table Tab's Unreadable notice, if its text didn't read. */
@@ -302,6 +306,8 @@ export function TabPane(p: TabPaneProps) {
             fontSize={p.fontSize}
             onOpenFile={p.onOpenFile}
             refreshKey={p.gitStatus(tab.diff.folder)}
+            layout={p.diffLayout}
+            onLayout={p.onDiffLayout}
           />
         )}
         {tab.kind === "image" && tab.file && (

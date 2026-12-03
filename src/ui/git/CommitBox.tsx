@@ -1,9 +1,13 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { formatKeys } from "../../app/shortcutList";
+import { detectPlatform } from "../../app/shortcuts";
 import type { RepoStatus } from "../../git/api";
 import { defaultCommitMessage } from "../../git/messages";
 import type { GitSyncApi } from "../../git/useGitSync";
 import { Icon } from "../icons";
 import { syncRules } from "./syncButtons";
+
+const COMMIT_KEYS = formatKeys(["Mod", "Enter"], detectPlatform());
 
 export interface CommitBoxProps {
   git: GitSyncApi;
@@ -40,8 +44,8 @@ export function CommitBox({
       : !status.dirty
         ? "Nothing to commit"
         : status.origin
-          ? "Commit and push"
-          : "Commit";
+          ? `Commit and push (${COMMIT_KEYS})`
+          : `Commit (${COMMIT_KEYS})`;
 
   // The commit landed (even if its push then failed): start fresh.
   const outcome = `${justDone === "commit"}|${landed}`;
@@ -90,15 +94,17 @@ export function CommitBox({
         title={title}
         disabled={disabled}
         onClick={submit}
-        className="mt-2 flex h-7 items-center gap-1.5 rounded-[6px] bg-accent px-2.5 font-medium text-accent-fg hover:brightness-110 disabled:opacity-40 disabled:hover:brightness-100"
+        className="mt-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-[6px] bg-accent px-3 font-medium text-accent-fg outline-none hover:brightness-110 focus-visible:shadow-[0_0_0_2px_var(--z-side),0_0_0_4px_var(--z-focus)] disabled:opacity-40 disabled:hover:brightness-100"
       >
-        {running === "commit" && (
-          <Icon
-            name="spinner"
-            size={14}
-            className="animate-spin motion-reduce:animate-none"
-          />
-        )}
+        <Icon
+          name={running === "commit" ? "spinner" : "check"}
+          size={15}
+          className={
+            running === "commit"
+              ? "animate-spin motion-reduce:animate-none"
+              : ""
+          }
+        />
         {status.origin ? "Commit & push" : "Commit"}
       </button>
       {unsaved > 0 && (
