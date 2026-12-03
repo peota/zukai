@@ -3,9 +3,9 @@
 
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -45,7 +45,10 @@ pub struct SiteHandle {
     addr: SocketAddr,
     reload: broadcast::Sender<()>,
     listener: JoinHandle<()>,
-    _watcher: Option<Debouncer<RecommendedWatcher>>,
+    /// The watched root; `None` for a lone page.
+    root: Option<PathBuf>,
+    /// `None` for a lone page, while paused, or if the root can't be watched.
+    watcher: Mutex<Option<Debouncer<RecommendedWatcher>>>,
 }
 
 impl SiteHandle {
@@ -62,6 +65,30 @@ impl SiteHandle {
     pub fn reload(&self) {
         // No page listening is fine.
         let _ = self.reload.send(());
+    }
+
+    /// Stops watching the root, closing its handles: Windows won't rename or
+    /// move a folder with a handle open inside it. Changes meanwhile are
+    /// not replayed.
+    pub fn pause(&self) {
+        let old = self.watcher().take();
+        drop(old);
+    }
+
+    /// Watches the root again after `pause`. A root that is gone (renamed
+    /// away) stays unwatched.
+    pub fn resume(&self) {
+        let Some(root) = &self.root else {
+            return;
+        };
+        let mut w = self.watcher();
+        if w.is_none() {
+            *w = watch(root, self.reload.clone());
+        }
+    }
+
+    fn watcher(&self) -> std::sync::MutexGuard<'_, Option<Debouncer<RecommendedWatcher>>> {
+        self.watcher.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     #[cfg(test)]
@@ -97,7 +124,8 @@ pub fn start_site(
     let addr = listener.local_addr()?;
     site.port = addr.port();
     let (reload, _) = broadcast::channel(8);
-    let watcher = site.root.as_deref().and_then(|r| watch(r, reload.clone()));
+    let root = site.root.clone();
+    let watcher = root.as_deref().and_then(|r| watch(r, reload.clone()));
     let shared = Arc::new(Shared {
         site,
         alone_page,
@@ -108,7 +136,8 @@ pub fn start_site(
         addr,
         reload,
         listener: async_runtime::spawn(accept(listener, shared)),
-        _watcher: watcher,
+        root,
+        watcher: Mutex::new(watcher),
     })
 }
 
@@ -660,5 +689,64 @@ mod tests {
         assert!(pad.try_recv().is_ok());
         assert!(folder.try_recv().is_err());
         assert!(alone.try_recv().is_err());
+    }
+
+    #[test]
+    fn rename_of_previewed_root_succeeds_while_released() {
+        // Windows refuses to rename a folder with a handle open inside it:
+        // the folder holding a Preview root (the root itself can be renamed).
+        let tmp = tempfile::tempdir().unwrap();
+        let base = canonical(tmp.path()).unwrap();
+        let root = base.join("proj").join("site");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("index.html"), "<body>hi</body>").unwrap();
+        let previews = Previews::default();
+        let port = open_index(&previews, &root);
+        let (from, to) = (base.join("proj"), base.join("renamed"));
+        let rename = || std::fs::rename(&from, &to).map_err(FileError::from);
+        // The premise: with the watcher running, Windows refuses.
+        #[cfg(windows)]
+        assert!(
+            rename().is_err(),
+            "expected the watcher to hold the folder open"
+        );
+        let mut released = false;
+        let out = crate::library::commands::retry_released(rename, || {
+            previews.pause();
+            released = true;
+        });
+        previews.resume();
+        out.unwrap();
+        #[cfg(windows)]
+        assert!(released);
+        assert!(to.join("site").join("index.html").is_file());
+        // The site still answers: its root is gone, so with a 404.
+        let (head, _) = get(port, "/index.html");
+        assert!(head.starts_with("http/1.1 404"), "{head}");
+    }
+
+    #[test]
+    fn resumed_watcher_reloads_again() {
+        let (_t, root) = fixture();
+        let previews = Previews::default();
+        let port = open_index(&previews, &root);
+        previews.pause();
+        previews.resume();
+        let mut s = events(port);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut seen = false;
+        let mut n = 0;
+        while !seen && Instant::now() < deadline {
+            n += 1;
+            std::fs::write(root.join("style.css"), format!("p{{}}/*{n}*/")).unwrap();
+            seen = read_until(
+                &mut s,
+                "data: reload
+
+",
+                Duration::from_millis(400),
+            );
+        }
+        assert!(seen, "no reload within 2 s ({n} writes)");
     }
 }

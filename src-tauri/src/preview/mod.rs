@@ -9,7 +9,7 @@ pub mod server;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::io;
-use std::path::{Component, MAIN_SEPARATOR, Path};
+use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Serialize;
@@ -39,19 +39,34 @@ pub struct PreviewSite {
     pub refused: Option<String>,
 }
 
+struct Overlay {
+    text: String,
+    /// The path as the UI sent it, so the overlay can still be cleared
+    /// once that path is no longer granted (renamed, folder removed).
+    ui_path: Option<String>,
+}
+
 /// Unsaved text by key: `grants::key(canonical path)` or `scratchpad:<id>`.
 #[derive(Default)]
-pub struct OverlayMap(Mutex<HashMap<String, String>>);
+pub struct OverlayMap(Mutex<HashMap<String, Overlay>>);
 
 impl OverlayMap {
-    fn map(&self) -> MutexGuard<'_, HashMap<String, String>> {
+    fn map(&self) -> MutexGuard<'_, HashMap<String, Overlay>> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The key of the overlay set for the UI's path `ui_path`.
+    fn key_of(&self, ui_path: &str) -> Option<String> {
+        self.map()
+            .iter()
+            .find(|(_, o)| o.ui_path.as_deref() == Some(ui_path))
+            .map(|(k, _)| k.clone())
     }
 }
 
 impl Overlays for OverlayMap {
     fn get(&self, key: &str) -> Option<String> {
-        self.map().get(key).cloned()
+        self.map().get(key).map(|o| o.text.clone())
     }
 }
 
@@ -61,11 +76,11 @@ impl Overlays for OverlayMap {
 pub struct Previews {
     overlays: Arc<OverlayMap>,
     /// By `grants::key(root)`, or `alone:<page key>` for a lone page.
-    sites: Mutex<HashMap<String, SiteHandle>>,
+    sites: Mutex<HashMap<String, Arc<SiteHandle>>>,
 }
 
 impl Previews {
-    fn sites(&self) -> MutexGuard<'_, HashMap<String, SiteHandle>> {
+    fn sites(&self) -> MutexGuard<'_, HashMap<String, Arc<SiteHandle>>> {
         self.sites.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -76,14 +91,25 @@ impl Previews {
         alone_page: Option<String>,
         site: impl FnOnce() -> Site,
     ) -> Result<String, FileError> {
-        let mut sites = self.sites();
-        if let Some(h) = sites.get(&site_key) {
+        if let Some(h) = self.sites().get(&site_key) {
             return Ok(h.origin());
         }
-        let h = start_site(site(), alone_page, self.overlays.clone())?;
-        let origin = h.origin();
-        sites.insert(site_key, h);
-        Ok(origin)
+        // Started without the lock: watching a large root takes a while,
+        // and overlay pushes must not wait for it.
+        let ours = Arc::new(start_site(site(), alone_page, self.overlays.clone())?);
+        // Another call may have started the same site meanwhile: the first
+        // one in wins, so a root keeps one origin. Ours stops when dropped,
+        // after the lock is released.
+        let kept = self
+            .sites()
+            .entry(site_key)
+            .or_insert_with(|| ours.clone())
+            .clone();
+        Ok(kept.origin())
+    }
+
+    fn handles(&self) -> Vec<Arc<SiteHandle>> {
+        self.sites().values().cloned().collect()
     }
 
     /// The site for `file` (canonical), as `choice` (`choose_root`) says.
@@ -142,14 +168,63 @@ impl Previews {
         })
     }
 
-    /// Sets (`Some`) or clears (`None`) the overlay `k`, then reloads every
-    /// site that serves it: each Folder site whose root holds it, and the
-    /// lone page `alone:<k>`.
+    /// Stops every root's watcher, so Zukai can rename, move or trash a
+    /// folder holding a Preview root (Windows). See `resume`.
+    pub fn pause(&self) {
+        for h in self.handles() {
+            h.pause();
+        }
+    }
+
+    /// Watches the roots again after `pause`.
+    pub fn resume(&self) {
+        for h in self.handles() {
+            h.resume();
+        }
+    }
+
+    /// `preview_overlay`, with `check` the grant check. Setting needs the
+    /// grant; clearing never does: an overlay whose path is no longer
+    /// granted is found by the path the UI set it with.
+    fn overlay(
+        &self,
+        target: Target,
+        check: impl Fn(&str) -> Result<PathBuf, FileError>,
+        text: Option<String>,
+    ) -> Result<(), FileError> {
+        match (target, text) {
+            (Target::Scratchpad(id), text) => self.store(&format!("scratchpad:{id}"), None, text),
+            (Target::Path(p), Some(text)) => {
+                let k = key(&check(&p)?);
+                self.store(&k, Some(p), Some(text));
+            }
+            (Target::Path(p), None) => {
+                let k = match check(&p) {
+                    Ok(file) => Some(key(&file)),
+                    Err(_) => self.overlays.key_of(&p),
+                };
+                if let Some(k) = k {
+                    self.store(&k, None, None);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `store` without a UI path.
+    #[cfg(test)]
     pub fn set_overlay(&self, k: &str, text: Option<String>) {
+        self.store(k, None, text);
+    }
+
+    /// Sets or clears the overlay `k` (recording the UI's path for it), then
+    /// reloads every site that serves it: each Folder site whose root holds
+    /// it, and the lone page `alone:<k>`.
+    fn store(&self, k: &str, ui_path: Option<String>, text: Option<String>) {
         {
             let mut map = self.overlays.map();
             match text {
-                Some(t) => map.insert(k.to_owned(), t),
+                Some(text) => map.insert(k.to_owned(), Overlay { text, ui_path }),
                 None => map.remove(k),
             };
         }
@@ -242,7 +317,8 @@ pub async fn preview_open(
     .await
 }
 
-/// `text` sets the overlay; `None` clears it (on save, close or revert).
+/// `text` sets the overlay (the path must be granted); `None` clears it (on
+/// save, close or revert), even once the path is no longer granted.
 #[tauri::command]
 pub async fn preview_overlay(
     app: AppHandle,
@@ -253,12 +329,9 @@ pub async fn preview_overlay(
     let target = Target::new(path, scratchpad)?;
     let handle = app.clone();
     blocking(app, move |g| {
-        let k = match target {
-            Target::Path(p) => key(&g.check(&p)?),
-            Target::Scratchpad(id) => format!("scratchpad:{id}"),
-        };
-        handle.state::<Previews>().set_overlay(&k, text);
-        Ok(())
+        handle
+            .state::<Previews>()
+            .overlay(target, |p| g.check(p), text)
     })
     .await
 }
@@ -319,5 +392,61 @@ mod tests {
             v,
             serde_json::json!({"url": "u", "origin": "o", "root": null, "refused": "r"})
         );
+    }
+
+    #[test]
+    fn clear_overlay_after_grant_lost() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = crate::files::grants::canonical(tmp.path()).unwrap();
+        let css = root.join("a.css");
+        std::fs::write(&css, "disk{}").unwrap();
+        let previews = Previews::default();
+        previews
+            .open_file(&css, RootChoice::Folder(root.clone()))
+            .unwrap();
+        let ui = css.to_string_lossy().into_owned();
+        let granted = |p: &str| Ok(Path::new(p).to_path_buf());
+        let lost = |_: &str| Err(FileError::NotGranted);
+        let k = key(&css);
+
+        previews
+            .overlay(Target::Path(ui.clone()), granted, Some("x{}".into()))
+            .unwrap();
+        assert_eq!(previews.overlays.get(&k).as_deref(), Some("x{}"));
+        // Setting still needs the grant.
+        assert!(matches!(
+            previews.overlay(Target::Path(ui.clone()), lost, Some("y{}".into())),
+            Err(FileError::NotGranted)
+        ));
+        assert_eq!(previews.overlays.get(&k).as_deref(), Some("x{}"));
+
+        let mut rx = previews.sites().get(&key(&root)).unwrap().subscribe();
+        previews.overlay(Target::Path(ui), lost, None).unwrap();
+        assert_eq!(previews.overlays.get(&k), None);
+        assert!(rx.try_recv().is_ok(), "no reload broadcast");
+    }
+
+    #[test]
+    fn clear_overlay_with_grant_uses_checked_key() {
+        let previews = Previews::default();
+        let file = std::env::temp_dir().join("zukai-preview-clear.css");
+        let k = key(&file);
+        let checked = {
+            let file = file.clone();
+            move |_: &str| Ok(file.clone())
+        };
+        // The UI may spell the path differently from its canonical form.
+        previews
+            .overlay(
+                Target::Path("ui-spelling".into()),
+                checked.clone(),
+                Some("x".into()),
+            )
+            .unwrap();
+        assert_eq!(previews.overlays.get(&k).as_deref(), Some("x"));
+        previews
+            .overlay(Target::Path("other-spelling".into()), checked, None)
+            .unwrap();
+        assert_eq!(previews.overlays.get(&k), None);
     }
 }

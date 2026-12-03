@@ -14,6 +14,7 @@ use crate::files::FileError;
 use crate::files::commands::{blocking, path_string};
 use crate::files::grants::{Grants, key, win32_alias};
 use crate::files::watch::{Watcher as FileWatcher, app_sink as file_sink};
+use crate::preview::Previews;
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -446,7 +447,7 @@ pub(crate) fn retry_released<T>(
 }
 
 /// `op` (a rename, move or trash): if a handle is held open in the folder,
-/// the File, Library and added-folder watchers are dropped and it retries for up to 2 s
+/// the File, Library, added-folder and Preview root watchers are dropped and it retries for up to 2 s
 /// while the folder is still held open (`retry_released`); the watchers
 /// are started again afterwards either way (the UI then replaces the File
 /// set with the paths that moved).
@@ -459,6 +460,7 @@ fn with_watchers_released<T>(
     let out = retry_released(op, || {
         let library_was_running = app.state::<LibraryWatcher>().pause();
         app.state::<AddedWatchers>().pause_all();
+        app.state::<Previews>().pause();
         paused = Some((app.state::<FileWatcher>().suspend(), library_was_running));
     });
     if let Some((files, library_was_running)) = paused {
@@ -468,6 +470,7 @@ fn with_watchers_released<T>(
             let _ = watch_root(app, ticket, g.root());
         }
         app.state::<AddedWatchers>().resume_all(&library_sink(app));
+        app.state::<Previews>().resume();
     }
     out
 }
