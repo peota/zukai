@@ -4,6 +4,7 @@ import { createTextFeed } from "../markdown/MarkdownPreview";
 import type { TabState } from "../model/types";
 import type { PreviewSite, PreviewTarget } from "./api";
 import { HtmlPreview } from "./HtmlPreview";
+import { detectPlatform, matchShortcut } from "../app/shortcuts";
 
 const api = vi.hoisted(() => ({
   previewOpen: vi.fn(),
@@ -141,9 +142,11 @@ describe("HtmlPreview", () => {
     expect(onSite).toHaveBeenLastCalledWith("h", site(5002));
   });
 
-  it("re-dispatches forwarded keys", async () => {
+  it("re-dispatches forwarded keys when the frame is focused", async () => {
     setup();
     await waitFor(() => expect(frame().src).toBe(site(5001).url));
+    frame().focus();
+    expect(document.activeElement).toBe(frame());
     const seen: KeyboardEvent[] = [];
     const onKey = (e: KeyboardEvent) => seen.push(e);
     window.addEventListener("keydown", onKey);
@@ -172,9 +175,62 @@ describe("HtmlPreview", () => {
     });
   });
 
+  it("ignores forwarded keys while the frame is not focused", async () => {
+    setup();
+    await waitFor(() => expect(frame().src).toBe(site(5001).url));
+    expect(document.activeElement).not.toBe(frame());
+    const seen = vi.fn();
+    window.addEventListener("keydown", seen);
+    // A page script posting a shortcut itself, with no keypress.
+    post(
+      { zukai: "key", key: "w", code: "KeyW", ctrlKey: true },
+      site(5001).origin,
+    );
+    window.removeEventListener("keydown", seen);
+    expect(seen).not.toHaveBeenCalled();
+  });
+
+  it("never forwards quit from the frame", async () => {
+    setup();
+    await waitFor(() => expect(frame().src).toBe(site(5001).url));
+    frame().focus();
+    const seen: KeyboardEvent[] = [];
+    const onKey = (e: KeyboardEvent) => seen.push(e);
+    window.addEventListener("keydown", onKey);
+    const quits = [
+      { key: "q", code: "KeyQ", ctrlKey: true },
+      { key: "q", code: "KeyQ", metaKey: true },
+      { key: "Q", code: "KeyQ", ctrlKey: true },
+    ];
+    for (const k of quits) post({ zukai: "key", ...k }, site(5001).origin);
+    window.removeEventListener("keydown", onKey);
+    const p = detectPlatform();
+    // At least one of them is this platform's quit.
+    expect(
+      quits.some(
+        (k) =>
+          matchShortcut(
+            {
+              shiftKey: false,
+              altKey: false,
+              ctrlKey: false,
+              metaKey: false,
+              ...k,
+            },
+            p,
+          )?.type === "quit",
+      ),
+    ).toBe(true);
+    expect(seen.filter((e) => matchShortcut(e, p)?.type === "quit")).toEqual(
+      [],
+    );
+  });
+
   it("ignores messages from other origins", async () => {
     const { onOpenLink } = setup();
     await waitFor(() => expect(frame().src).toBe(site(5001).url));
+    // Focused, so only the origin and source checks can refuse the keys.
+    frame().focus();
     const seen = vi.fn();
     window.addEventListener("keydown", seen);
     const key = { zukai: "key", key: "w", ctrlKey: true };

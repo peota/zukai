@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { asFileError } from "../app/files/context";
+import { detectPlatform, matchShortcut } from "../app/shortcuts";
 import type { TextFeed } from "../markdown/MarkdownPreview";
 import type { TabState } from "../model/types";
 import {
@@ -26,6 +27,8 @@ export const PREVIEW_SANDBOX =
 
 type Opened =
   { key: string; site: PreviewSite } | { key: string; error: string };
+
+const platform = detectPlatform();
 
 /** Keeps only the fields a forwarded key may carry. */
 function keyInit(d: Record<string, unknown>): KeyboardEventInit {
@@ -118,8 +121,14 @@ export function HtmlPreview({
       if (typeof d !== "object" || d === null) return;
       const msg = d as Record<string, unknown>;
       if (msg.zukai === "key") {
+        // The page's own scripts share its origin and can post this with no
+        // keypress: a real forwarded press always has the frame focused, and
+        // quit is never taken from a page.
+        if (document.activeElement !== frame.current) return;
+        const key = new KeyboardEvent("keydown", keyInit(msg));
+        if (matchShortcut(key, platform)?.type === "quit") return;
         // The App's own keydown handler runs it as if pressed in Zukai.
-        window.dispatchEvent(new KeyboardEvent("keydown", keyInit(msg)));
+        window.dispatchEvent(key);
       } else if (msg.zukai === "open") {
         const url = webUrl(msg.url);
         if (url) open.current(url);
