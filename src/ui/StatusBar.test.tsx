@@ -162,6 +162,34 @@ describe("StatusBar", () => {
     expect(onChange).toHaveBeenCalledWith("edit");
   });
 
+  it("shows Open in browser for an HTML preview", () => {
+    const onOpenInBrowser = vi.fn();
+    setup({
+      language: "html",
+      preview: {
+        mode: "split",
+        onChange: vi.fn(),
+        kind: "html",
+        onOpenInBrowser,
+      },
+    });
+    expect(
+      screen.getByRole("radiogroup", { name: "HTML preview" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open in browser" }));
+    expect(onOpenInBrowser).toHaveBeenCalled();
+  });
+
+  it("no Open in browser for Markdown", () => {
+    setup({
+      language: "markdown",
+      preview: { mode: "split", onChange: vi.fn() },
+    });
+    expect(
+      screen.queryByRole("button", { name: "Open in browser" }),
+    ).toBeNull();
+  });
+
   it("other Tabs have no preview switch", () => {
     setup();
     expect(

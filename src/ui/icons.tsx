@@ -52,6 +52,7 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   GitCompare,
+  ExternalLink,
   Loader2,
 } from "lucide-react";
 import { CANVAS_EXT, IMAGE_EXTS, PDF_EXT } from "../model/kinds";
@@ -114,6 +115,7 @@ export type IconName =
   | "gitPush"
   // A diff Tab.
   | "gitCompare"
+  | "externalLink"
   | "spinner";
 
 const DATA_EXTS = [".json", ".jsonc", ".yaml", ".yml", ".xml", ".toml"];
@@ -212,6 +214,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   gitPull: ArrowDownToLine,
   gitPush: ArrowUpFromLine,
   gitCompare: GitCompare,
+  externalLink: ExternalLink,
   spinner: Loader2,
 };
 

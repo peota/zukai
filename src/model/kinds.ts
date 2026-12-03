@@ -1,4 +1,5 @@
 import type { Delimiter } from "../table/parse";
+import type { TabState } from "./types";
 
 /**
  * What a Tab edits: text, an Excalidraw drawing, or a read-only image or PDF; or
@@ -139,4 +140,18 @@ export function isExecPath(path: string): boolean {
     .replace(/[. ]+$/, "");
   const dot = name.lastIndexOf(".");
   return dot >= 0 && EXEC_EXTS.includes(name.slice(dot).toLowerCase());
+}
+
+/**
+ * Which preview a Tab can have: Markdown outside the Rich editor (Rich is
+ * already the rendered view), or an HTML page; otherwise none.
+ */
+export function previewKind(
+  tab: TabState,
+  rich: boolean,
+): "markdown" | "html" | null {
+  if (tab.kind !== "text") return null;
+  if (tab.language === "html") return "html";
+  if (tab.language === "markdown" && !rich) return "markdown";
+  return null;
 }

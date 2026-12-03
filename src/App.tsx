@@ -54,7 +54,7 @@ import { createTextFeed } from "./markdown/MarkdownPreview";
 import { baseName, languageRename } from "./files/paths";
 import { inShadow } from "./files/fileState";
 import { asFileError } from "./app/files/context";
-import { isTextKind, isViewerKind } from "./model/kinds";
+import { isTextKind, isViewerKind, previewKind } from "./model/kinds";
 import { Sidebar } from "./ui/Sidebar";
 import { GitPanel } from "./ui/git/GitPanel";
 import { SidebarToggle } from "./ui/SidebarToggle";
@@ -361,10 +361,12 @@ export default function App() {
   const isCanvas = active?.kind === "canvas";
   const isImage = active?.kind === "image";
   const isPdf = active?.kind === "pdf";
-  const isMarkdown = active?.kind === "text" && active.language === "markdown";
   const activeMode = active ? effectiveMode(active, w.settings) : null;
-  /** A Markdown Tab's preview; any other Tab is just edited. */
-  const previewMode = (isMarkdown && active?.preview) || "edit";
+  const activePreviewKind = active
+    ? previewKind(active, activeMode === "rich")
+    : null;
+  /** A previewable Tab's preview; any other Tab is just edited. */
+  const previewMode = (activePreviewKind && active?.preview) || "edit";
   const theme = useColorScheme(w.settings.theme);
   // The CSS palette follows <html data-theme> (light or dark), refined by
   // data-palette (which light or dark theme) and data-accent.
@@ -1106,8 +1108,9 @@ export default function App() {
               : undefined
           }
           preview={
-            isMarkdown && active && activeMode !== "rich"
+            active && activePreviewKind
               ? {
+                  kind: activePreviewKind,
                   mode: previewMode,
                   hint: PREVIEW_HINT,
                   onChange: (mode) =>

@@ -204,7 +204,7 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
   },
   {
     group: "View",
-    action: "Markdown preview: edit / split / preview",
+    action: "Preview: edit / split / preview",
     keys: [["Mod", "Shift", "V"]],
     command: "togglePreview",
   },

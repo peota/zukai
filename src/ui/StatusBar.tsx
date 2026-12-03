@@ -67,7 +67,11 @@ export interface StatusBarProps {
    * shortcut, shown in the tooltip.
    */
   preview?: {
+    /** Which preview the Tab has; Markdown when omitted. */
+    kind?: "markdown" | "html";
     mode: "edit" | PreviewMode;
+    /** Only for an HTML Tab in Split or Preview. */
+    onOpenInBrowser?(): void;
     onChange(mode: "edit" | PreviewMode): void;
     hint?: string;
   };
@@ -403,6 +407,18 @@ export function StatusBar({
         <div className="ml-auto flex items-center gap-2">
           {markdownMode && <ModeSwitch {...markdownMode} />}
           {preview && !rich && <PreviewSwitch {...preview} />}
+          {preview?.onOpenInBrowser && !rich && (
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Open in browser"
+              title="Open in browser"
+              onClick={preview.onOpenInBrowser}
+              className="flex size-6 shrink-0 items-center justify-center rounded-[5px] text-faint hover:bg-row-hover hover:text-text"
+            >
+              <Icon name="externalLink" size={14} />
+            </button>
+          )}
           {(markdownMode || preview) && (
             <span
               aria-hidden="true"
@@ -837,13 +853,14 @@ const PREVIEW_MODES: { id: "edit" | PreviewMode; label: string }[] = [
 
 /** Edit, Split or Preview for a Markdown Tab. */
 function PreviewSwitch({
+  kind,
   mode,
   onChange,
   hint,
 }: NonNullable<StatusBarProps["preview"]>) {
   return (
     <Radios
-      label="Markdown preview"
+      label={kind === "html" ? "HTML preview" : "Markdown preview"}
       hint={hint}
       value={mode}
       options={PREVIEW_MODES}

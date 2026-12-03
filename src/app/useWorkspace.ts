@@ -50,7 +50,7 @@ import type { FileInfo, MarkdownMode, PreviewMode } from "../model/types";
 import { inShadow } from "../files/fileState";
 import { baseName } from "../files/paths";
 import { parseScene } from "../canvas/scene";
-import { isTextKind, type Kind } from "../model/kinds";
+import { isTextKind, previewKind, type Kind } from "../model/kinds";
 
 /**
  * Whether a Scratchpad holds nothing worth asking about on close: blank
@@ -1098,9 +1098,10 @@ export function useWorkspace(): Workspace {
           return newCanvas();
         case "togglePreview": {
           const tab = s.tabs.find((t) => t.id === s.activeId);
-          if (tab?.kind !== "text" || tab.language !== "markdown") return;
+          if (!tab) return;
           // Rich is already the rendered view: it has no preview.
-          if (effectiveMode(tab, settingsRef.current) === "rich") return;
+          const rich = effectiveMode(tab, settingsRef.current) === "rich";
+          if (!previewKind(tab, rich)) return;
           const next = NEXT_PREVIEW[tab.preview ?? "edit"];
           return setPreview(tab.id, next === "edit" ? null : next);
         }

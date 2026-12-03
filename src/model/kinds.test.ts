@@ -6,7 +6,9 @@ import {
   isTextKind,
   isViewerKind,
   kindOf,
+  previewKind,
 } from "./kinds";
+import type { TabState } from "./types";
 
 describe("kindOf", () => {
   it("kindOfByExtension", () => {
@@ -84,5 +86,19 @@ describe("EXEC_EXTS", () => {
     );
     expect(exts.length).toBeGreaterThan(50);
     expect([...EXEC_EXTS].sort()).toEqual(exts.sort());
+  });
+});
+
+describe("previewKind", () => {
+  const tab = (over: Record<string, unknown>) =>
+    ({ id: "a", kind: "text", language: "plaintext", ...over }) as TabState;
+  it("is html for an HTML Tab, markdown for Markdown outside Rich, else null", () => {
+    expect(previewKind(tab({ language: "html" }), false)).toBe("html");
+    expect(previewKind(tab({ language: "markdown" }), false)).toBe("markdown");
+    expect(previewKind(tab({ language: "markdown" }), true)).toBeNull();
+    expect(previewKind(tab({ language: "javascript" }), false)).toBeNull();
+    expect(
+      previewKind(tab({ kind: "canvas", language: "html" }), false),
+    ).toBeNull();
   });
 });

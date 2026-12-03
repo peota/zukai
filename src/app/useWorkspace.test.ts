@@ -594,6 +594,35 @@ describe("useWorkspace Markdown preview", () => {
   });
 });
 
+describe("useWorkspace HTML preview", () => {
+  const preview = (r: { current: ReturnType<typeof useWorkspace> }) =>
+    r.current.state.tabs.find((t) => t.id === r.current.state.activeId)!
+      .preview;
+  it("togglePreview cycles an HTML Tab", async () => {
+    const { result } = await mount();
+    act(() =>
+      result.current.updateTab("a", { language: "html", languagePicked: true }),
+    );
+    await act(() => result.current.run({ type: "togglePreview" }));
+    expect(preview(result)).toBe("split");
+    await act(() => result.current.run({ type: "togglePreview" }));
+    expect(preview(result)).toBe("only");
+    await act(() => result.current.run({ type: "togglePreview" }));
+    expect(preview(result)).toBeUndefined();
+  });
+  it("togglePreview ignores a JS Tab", async () => {
+    const { result } = await mount();
+    act(() =>
+      result.current.updateTab("a", {
+        language: "javascript",
+        languagePicked: true,
+      }),
+    );
+    await act(() => result.current.run({ type: "togglePreview" }));
+    expect(preview(result)).toBeUndefined();
+  });
+});
+
 describe("useWorkspace Split", () => {
   const splits = (r: { current: ReturnType<typeof useWorkspace> }) =>
     r.current.state.splits ?? [];

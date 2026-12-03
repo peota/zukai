@@ -11,7 +11,7 @@ import type {
 import type { FindRequest } from "../find/findExtension";
 import type { TextBridge } from "../editor/EditorHost";
 import type { RichSync } from "../rich/RichEditor";
-import { isTextKind } from "../model/kinds";
+import { isTextKind, previewKind } from "../model/kinds";
 import { FileBar, type FileBarProps } from "../ui/FileBar";
 import { CanvasHost, type CanvasHostProps } from "../canvas/CanvasHost";
 import { ImageHost, type ImageHostProps } from "../image/ImageHost";
@@ -128,8 +128,9 @@ export function TabPane(p: TabPaneProps) {
   const rawTable = tab.kind === "table" && tab.tableView === "raw";
   const isMarkdown = tab.kind === "text" && tab.language === "markdown";
   const rich = isMarkdown && p.mode === "rich";
-  /** A Markdown Tab's preview; any other Tab is just edited. */
-  const previewMode = (isMarkdown && !rich && tab.preview) || "edit";
+  const kindOfPreview = previewKind(tab, rich);
+  /** A previewable Tab's preview; any other Tab is just edited. */
+  const previewMode = (kindOfPreview && tab.preview) || "edit";
   const slot = useCallback(
     (el: HTMLElement | null) => slotRef(id, el),
     [slotRef, id],
@@ -255,17 +256,23 @@ export function TabPane(p: TabPaneProps) {
             {previewMode === "split" && (
               <SplitHandle ratio={p.previewSplit} onRatio={p.onPreviewSplit} />
             )}
-            {previewMode !== "edit" && (
-              <div className="size-full min-w-0 flex-1 bg-editor">
-                <MarkdownPreview
-                  key={id}
-                  id={id}
-                  loadContent={p.loadContent}
-                  feed={p.feed}
-                  onOpenLink={p.onOpenLink}
+            {previewMode !== "edit" &&
+              (kindOfPreview === "html" ? (
+                <div
+                  className="size-full min-w-0 flex-1 bg-editor"
+                  data-html-preview-slot
                 />
-              </div>
-            )}
+              ) : (
+                <div className="size-full min-w-0 flex-1 bg-editor">
+                  <MarkdownPreview
+                    key={id}
+                    id={id}
+                    loadContent={p.loadContent}
+                    feed={p.feed}
+                    onOpenLink={p.onOpenLink}
+                  />
+                </div>
+              ))}
           </div>
         )}
         <CanvasHost

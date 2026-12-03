@@ -54,6 +54,15 @@ describe("the shortcut list", () => {
     expect(keysOf("mac", "Redo")).toEqual(["⇧⌘Z"]);
   });
 
+  it("lists the preview toggle", () => {
+    expect(SHORTCUTS).toContainEqual({
+      group: "View",
+      action: "Preview: edit / split / preview",
+      keys: [["Mod", "Shift", "V"]],
+      command: "togglePreview",
+    });
+  });
+
   it("lists the Split toggle", () => {
     expect(SHORTCUTS).toContainEqual({
       group: "Tabs",
