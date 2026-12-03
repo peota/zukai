@@ -1,8 +1,6 @@
 pub mod commands;
 mod files;
 mod git;
-// Unused until Task 3 wires the Preview server in; Task 3 removes this allow.
-#[allow(dead_code)]
 mod preview;
 pub mod library;
 pub mod storage;
@@ -208,6 +206,7 @@ pub fn run() {
         .manage(library::commands::DropTarget::default())
         .manage(terminal::commands::Terminals::default())
         .manage(git::state::GitState::default())
+        .manage(preview::Previews::default())
         .on_window_event(|window, event| {
             // Rust needs the drop (it grants the paths), so the webview's own
             // drag and drop stays disabled by Tauri while this is enabled.
@@ -262,6 +261,8 @@ pub fn run() {
             files::commands::open_default,
             files::commands::open_url,
             files::watch::file_watch,
+            preview::preview_open,
+            preview::preview_overlay,
             files::open_paths::take_launch_paths,
             library::commands::library_root,
             library::commands::library_use_default,

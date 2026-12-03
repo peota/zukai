@@ -34,6 +34,7 @@ pub struct Site {
     pub root: Option<PathBuf>,
     /// Where the UI points the frame, e.g. "/site/index.html". Informational:
     /// "/" is always the root's `index.html`.
+    #[allow(dead_code)]
     pub entry: String,
     /// For a lone page that is a File: its path, read when it has no overlay.
     pub alone_file: Option<PathBuf>,
