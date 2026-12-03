@@ -259,3 +259,52 @@ describe("TabPane Table focus", () => {
     });
   });
 });
+
+vi.mock("../preview/api", () => ({
+  previewOpen: vi.fn(async () => ({
+    url: "http://127.0.0.1:5001/index.html",
+    origin: "http://127.0.0.1:5001",
+    root: "/site",
+    refused: null,
+  })),
+  previewOverlay: vi.fn(async () => {}),
+}));
+
+describe("TabPane HTML Tab", () => {
+  it("renders HtmlPreview for an HTML Tab in split", async () => {
+    const onSite = vi.fn();
+    const tab = {
+      id: "h",
+      kind: "text",
+      title: "index.html",
+      language: "html",
+      preview: "split",
+      file: { path: "/site/index.html", held: null },
+    } as unknown as TabState;
+    const { findByTitle } = render(
+      <TabPane
+        {...({
+          tab,
+          focused: true,
+          tabs: [],
+          slotRef: () => {},
+          reloadSeq: 0,
+          onImageInfo: () => {},
+          mode: null,
+          bridge: null,
+          previewSplit: 0.5,
+          loadContent: async () => "",
+          feed: { subscribe: () => () => {} },
+          onOpenLink: () => {},
+          onSite,
+        } as unknown as TabPaneProps)}
+      />,
+    );
+    const frame = (await findByTitle("HTML preview")) as HTMLIFrameElement;
+    expect(frame.src).toBe("http://127.0.0.1:5001/index.html");
+    expect(onSite).toHaveBeenCalledWith(
+      "h",
+      expect.objectContaining({ origin: "http://127.0.0.1:5001" }),
+    );
+  });
+});

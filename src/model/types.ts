@@ -95,7 +95,7 @@ export interface TabState {
    */
   pinned?: boolean;
   /**
-   * A Markdown Tab's rendered preview: beside the editor ("split") or in
+   * A Markdown or HTML Tab's preview: beside the editor ("split") or in
    * its place ("only"); absent while just editing.
    */
   preview?: PreviewMode;

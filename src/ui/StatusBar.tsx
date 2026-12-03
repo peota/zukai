@@ -63,7 +63,7 @@ export interface StatusBarProps {
   /** A PDF Tab's quiet "Open with default app". */
   onOpenDefault?(): void;
   /**
-   * A Markdown Tab's preview switch (Edit, Split, Preview); `hint` is its
+   * A Markdown or HTML Tab's preview switch (Edit, Split, Preview); `hint` is its
    * shortcut, shown in the tooltip.
    */
   preview?: {
@@ -851,7 +851,7 @@ const PREVIEW_MODES: { id: "edit" | PreviewMode; label: string }[] = [
   { id: "only", label: "Preview" },
 ];
 
-/** Edit, Split or Preview for a Markdown Tab. */
+/** Edit, Split or Preview for a Markdown or HTML Tab. */
 function PreviewSwitch({
   kind,
   mode,

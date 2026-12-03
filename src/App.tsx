@@ -51,6 +51,8 @@ import { convertPatch } from "./ui/encodings";
 import { folderHints } from "./ui/tabFolders";
 import { fileReadBytes, openDefault, openUrl, pathKey } from "./files/api";
 import { createTextFeed } from "./markdown/MarkdownPreview";
+import type { PreviewSite } from "./preview/api";
+import { useOverlays } from "./preview/useOverlays";
 import { baseName, languageRename } from "./files/paths";
 import { inShadow } from "./files/fileState";
 import { asFileError } from "./app/files/context";
@@ -137,7 +139,7 @@ export default function App() {
   const [settingsAbout, setSettingsAbout] = useState(false);
   const updater = useUpdater(w.flushForExit);
   const [quickOpen, setQuickOpen] = useState(false);
-  /** Edits reach a Markdown preview without re-rendering the App. */
+  /** Edits reach a preview (and an overlay) without re-rendering the App. */
   const [feed] = useState(createTextFeed);
   const { setContent } = w;
   const onEditorChange = useCallback(
@@ -367,6 +369,35 @@ export default function App() {
     : null;
   /** A previewable Tab's preview; any other Tab is just edited. */
   const previewMode = (activePreviewKind && active?.preview) || "edit";
+  /** Each shown HTML preview's site, by Tab id (for Open in browser). */
+  const [sites, setSites] = useState<ReadonlyMap<string, PreviewSite>>(
+    () => new Map(),
+  );
+  const onSite = useCallback(
+    (id: string, site: PreviewSite | null) =>
+      setSites((m) => {
+        if (site ? m.get(id) === site : !m.has(id)) return m;
+        const next = new Map(m);
+        if (site) next.set(id, site);
+        else next.delete(id);
+        return next;
+      }),
+    [],
+  );
+  const activeSite =
+    active && activePreviewKind === "html" && previewMode !== "edit"
+      ? sites.get(active.id)
+      : undefined;
+  /** HTML Tabs in Split or Preview: a Scratchpad among them is pushed. */
+  const previewingKey = w.state.tabs
+    .filter((t) => t.preview && previewKind(t, false) === "html")
+    .map((t) => t.id)
+    .join("\n");
+  const previewing = useMemo(
+    () => new Set(previewingKey ? previewingKey.split("\n") : []),
+    [previewingKey],
+  );
+  useOverlays(w.state.tabs, feed, previewing, w.loadContent);
   const theme = useColorScheme(w.settings.theme);
   // The CSS palette follows <html data-theme> (light or dark), refined by
   // data-palette (which light or dark theme) and data-accent.
@@ -676,6 +707,7 @@ export default function App() {
       onOpenLink={(url) =>
         void openUrl(url).catch(() => w.showNotice(`Can't open ${url}`))
       }
+      onSite={onSite}
       tabs={w.state.tabs}
       loadContent={w.loadContent}
       onChange={w.setContent}
@@ -1115,6 +1147,12 @@ export default function App() {
                   hint: PREVIEW_HINT,
                   onChange: (mode) =>
                     w.setPreview(active.id, mode === "edit" ? null : mode),
+                  onOpenInBrowser: activeSite
+                    ? () =>
+                        void openUrl(activeSite.url).catch(() =>
+                          showNotice(`Can't open ${activeSite.url}`),
+                        )
+                    : undefined,
                 }
               : undefined
           }

@@ -20,6 +20,7 @@ import {
   type MarkdownPreviewProps,
 } from "../markdown/MarkdownPreview";
 import { SplitHandle } from "../markdown/SplitHandle";
+import { HtmlPreview, type HtmlPreviewProps } from "../preview/HtmlPreview";
 import { DiffPane } from "../git/diff/DiffPane";
 import type { FolderGit } from "../git/api";
 
@@ -37,7 +38,8 @@ export interface TabPaneProps
     Omit<FileBarProps, "tab">,
     Omit<CanvasHostProps, "activeId">,
     Pick<ImageHostProps, "readBytes" | "reloadSeq">,
-    Pick<MarkdownPreviewProps, "feed" | "onOpenLink"> {
+    Pick<MarkdownPreviewProps, "feed" | "onOpenLink">,
+    Pick<HtmlPreviewProps, "onSite"> {
   tab: TabState;
   /** The focused Tab (the active one): it alone takes keys. */
   focused: boolean;
@@ -45,7 +47,7 @@ export interface TabPaneProps
   onFocus(): void;
   /** Where the (single) editor puts a text Tab's view; null when gone. */
   slotRef(id: string, el: HTMLElement | null): void;
-  /** The editor's share beside a Markdown preview (0.2–0.8). */
+  /** The editor's share beside a Markdown or HTML preview (0.2–0.8). */
   previewSplit: number;
   onPreviewSplit(r: number): void;
   /** The image's size and format, for the reload `seq` it was read at. */
@@ -114,7 +116,8 @@ export function useSlots() {
 
 /**
  * One Tab's area: its file bar, then its text (the editor's slot, with a
- * Markdown preview beside it or instead of it), canvas, image, PDF or diff.
+ * Markdown or HTML preview beside it or instead of it), canvas, image, PDF
+ * or diff.
  */
 export function TabPane(p: TabPaneProps) {
   const { tab, focused, onFocus, slotRef, onImageInfo, onPdfInfo, reloadSeq } =
@@ -258,10 +261,16 @@ export function TabPane(p: TabPaneProps) {
             )}
             {previewMode !== "edit" &&
               (kindOfPreview === "html" ? (
-                <div
-                  className="size-full min-w-0 flex-1 bg-editor"
-                  data-html-preview-slot
-                />
+                <div className="size-full min-w-0 flex-1 bg-editor">
+                  <HtmlPreview
+                    key={id}
+                    tab={tab}
+                    feed={p.feed}
+                    loadContent={p.loadContent}
+                    onSite={p.onSite}
+                    onOpenLink={p.onOpenLink}
+                  />
+                </div>
               ) : (
                 <div className="size-full min-w-0 flex-1 bg-editor">
                   <MarkdownPreview

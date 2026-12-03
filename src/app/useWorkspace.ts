@@ -206,7 +206,7 @@ export interface Workspace extends FilesApi {
   /** Theme, word wrap for new Tabs, line numbers; saved in the Session. */
   settings: Settings;
   setSettings(patch: Partial<Settings>): void;
-  /** A Markdown Tab's preview: beside the editor, alone, or off (null). */
+  /** A Markdown or HTML Tab's preview: beside the editor, alone, or off (null). */
   setPreview(id: string, mode: PreviewMode | null): void;
   /**
    * A Markdown Tab's editor. Rich is refused (with a notice) for a note too

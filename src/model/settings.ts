@@ -42,7 +42,7 @@ export interface Settings {
   gitSync: boolean;
   /** The active Tab's File is shown in the Library tree: its folders open, its row scrolled into view. */
   revealActiveFile: boolean;
-  /** The editor's share of the row in a Markdown Split (the preview has the rest). */
+  /** The editor's share of the row beside a Markdown or HTML preview (the preview has the rest). */
   previewSplit: number;
   /** How a Markdown file (or a picked-Markdown Scratchpad) opens. */
   markdownDefault: MarkdownMode;
