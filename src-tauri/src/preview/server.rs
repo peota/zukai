@@ -36,6 +36,8 @@ pub const DEBOUNCE: Duration = Duration::from_millis(200);
 const PING_EVERY: Duration = Duration::from_secs(15);
 /// How long a site keeps watching after its last page leaves.
 pub const WATCH_GRACE: Duration = Duration::from_secs(2);
+/// How long a site stays open with no page listening and no request.
+pub const IDLE_CLOSE: Duration = Duration::from_secs(30);
 
 const HELLO: &[u8] = b": hi\n\n";
 const RELOAD: &[u8] = b"data: reload\n\n";
@@ -43,8 +45,17 @@ const PING: &[u8] = b": ping\n\n";
 
 type Out = BoxBody<Bytes, Infallible>;
 
-/// A running site. It serves until dropped (in the app: until quit); its
-/// watcher runs only while a page listens (see `Watch`).
+/// Closing a site once it's idle: `after` with no page listening and no
+/// request, `close(port, seen)` is asked to drop it. It answers false if
+/// the site was used since `seen` (its activity count) and must stay, true
+/// once it's closed or isn't the owner's any more.
+pub struct Idle {
+    pub after: Duration,
+    pub close: Arc<dyn Fn(u16, u64) -> bool + Send + Sync>,
+}
+
+/// A running site. It serves until dropped: by its owner once idle (see
+/// `Idle`), or at quit. Its watcher runs only while a page listens.
 pub struct SiteHandle {
     addr: SocketAddr,
     reload: broadcast::Sender<()>,
@@ -81,6 +92,16 @@ impl SiteHandle {
         self.watch.resume();
     }
 
+    /// Counts as use, so an idle close that hasn't happened yet waits.
+    pub fn touch(&self) {
+        self.watch.touch();
+    }
+
+    /// True if no page listens and nothing used the site since `seen`.
+    pub fn idle_since(&self, seen: u64) -> bool {
+        self.watch.idle_since(seen)
+    }
+
     #[cfg(test)]
     pub fn watching(&self) -> bool {
         self.watch.state().watcher.is_some()
@@ -106,18 +127,21 @@ enum Watched {
     File(PathBuf),
 }
 
-/// A site's watcher. It runs only while a page listens to the event
-/// stream, so a folder holding a once-previewed root can be renamed from
-/// Explorer or a Terminal (Windows) soon after its pages close: it starts
-/// with the first subscriber and stops `WATCH_GRACE` after the last leaves.
+/// Who uses a site, and what that drives: its watcher and its idle close.
+/// The watcher runs only while a page listens to the event stream, so a
+/// folder holding a once-previewed root can be renamed from Explorer or a
+/// Terminal (Windows) soon after its pages close: it starts with the first
+/// subscriber and stops `WATCH_GRACE` after the last leaves. The site
+/// closes `Idle::after` once no page listens and no request arrives.
 struct Watch {
     /// `None` for a Scratchpad's page: nothing on disk to watch.
     what: Option<Watched>,
     reload: broadcast::Sender<()>,
+    port: u16,
+    idle: Option<Idle>,
     state: Mutex<WatchState>,
 }
 
-#[derive(Default)]
 struct WatchState {
     /// Open event streams.
     subscribers: usize,
@@ -126,6 +150,33 @@ struct WatchState {
     generation: u64,
     /// `None` while unwatched, or if the target can't be watched.
     watcher: Option<Debouncer<RecommendedWatcher>>,
+    /// Bumped by every request, subscription and `touch`.
+    activity: u64,
+    /// When the site was last used.
+    last_active: Instant,
+    /// An idle check is waiting.
+    idle_armed: bool,
+}
+
+impl Default for WatchState {
+    fn default() -> Self {
+        WatchState {
+            subscribers: 0,
+            paused: false,
+            generation: 0,
+            watcher: None,
+            activity: 0,
+            last_active: Instant::now(),
+            idle_armed: false,
+        }
+    }
+}
+
+impl WatchState {
+    fn used(&mut self) {
+        self.activity += 1;
+        self.last_active = Instant::now();
+    }
 }
 
 impl Watch {
@@ -146,12 +197,65 @@ impl Watch {
         }
     }
 
+    /// A request, or the owner handing the site out again.
+    fn touch(&self) {
+        self.state().used();
+    }
+
+    fn idle_since(&self, seen: u64) -> bool {
+        let s = self.state();
+        s.subscribers == 0 && s.activity == seen
+    }
+
+    /// Starts the idle check unless one waits already. It ends when a page
+    /// listens (the last one leaving starts it again) or the site closes.
+    fn arm_idle(self: &Arc<Self>) {
+        if self.idle.is_none() {
+            return;
+        }
+        {
+            let mut s = self.state();
+            if s.idle_armed || s.subscribers > 0 {
+                return;
+            }
+            s.idle_armed = true;
+        }
+        let w = self.clone();
+        async_runtime::spawn(async move { w.close_when_idle().await });
+    }
+
+    async fn close_when_idle(&self) {
+        let Some(idle) = &self.idle else {
+            return;
+        };
+        loop {
+            let (due, seen) = {
+                let mut s = self.state();
+                if s.subscribers > 0 {
+                    s.idle_armed = false;
+                    return;
+                }
+                (s.last_active + idle.after, s.activity)
+            };
+            if Instant::now() < due {
+                tokio::time::sleep_until(due).await;
+                continue;
+            }
+            // The owner checks `idle_since(seen)` again under its own lock,
+            // so a site handed out meanwhile stays; then this waits again.
+            if (idle.close)(self.port, seen) {
+                return;
+            }
+        }
+    }
+
     /// A page started listening.
     fn subscribe(self: &Arc<Self>) {
         {
             let mut s = self.state();
             s.subscribers += 1;
             s.generation += 1;
+            s.used();
         }
         if self.what.is_some() {
             let w = self.clone();
@@ -168,8 +272,10 @@ impl Watch {
             if s.subscribers > 0 {
                 return;
             }
+            s.used();
             s.generation
         };
+        self.arm_idle();
         let w = self.clone();
         async_runtime::spawn(async move {
             tokio::time::sleep(WATCH_GRACE).await;
@@ -239,11 +345,13 @@ struct Shared {
 /// Starts serving `site` on `127.0.0.1` at a port the OS picks (`site.port`
 /// is set to it). `alone_page` is the overlay key of a lone page. A site
 /// with a root watches it recursively, and a lone File page its file, while
-/// a page listens; a change reloads its pages.
+/// a page listens; a change reloads its pages. With `idle`, the site asks to
+/// be closed once unused (see `Idle`); without, it serves until dropped.
 pub fn start_site(
     mut site: Site,
     alone_page: Option<String>,
     overlays: Arc<OverlayMap>,
+    idle: Option<Idle>,
 ) -> Result<SiteHandle, FileError> {
     let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     listener.set_nonblocking(true)?;
@@ -258,8 +366,12 @@ pub fn start_site(
     let watch = Arc::new(Watch {
         what,
         reload: reload.clone(),
+        port: addr.port(),
+        idle,
         state: Mutex::default(),
     });
+    // Unused until a page loads it.
+    watch.arm_idle();
     let shared = Arc::new(Shared {
         site,
         alone_page,
@@ -319,6 +431,7 @@ async fn answer(shared: Arc<Shared>, req: Request<Incoming>) -> Result<Response<
         .map_or("/", |p| p.as_str())
         .to_owned();
     let head = method == "HEAD";
+    shared.watch.touch();
     // `respond` reads the disk: off the async threads.
     let s = shared.clone();
     let resp = async_runtime::spawn_blocking(move || {
@@ -593,7 +706,7 @@ mod tests {
     #[test]
     fn serves_file_with_no_store() {
         let (_t, root) = fixture();
-        let h = start_site(folder_site(&root), None, Arc::default()).unwrap();
+        let h = start_site(folder_site(&root), None, Arc::default(), None).unwrap();
         let (head, body) = get(h.local_addr().port(), "/style.css");
         assert!(head.starts_with("http/1.1 200"), "{head}");
         assert_eq!(body, b"p{}");
@@ -608,7 +721,7 @@ mod tests {
     #[test]
     fn every_status_has_no_store() {
         let (_t, root) = fixture();
-        let h = start_site(folder_site(&root), None, Arc::default()).unwrap();
+        let h = start_site(folder_site(&root), None, Arc::default(), None).unwrap();
         let port = h.local_addr().port();
         let host = format!("127.0.0.1:{port}");
         for (method, path, host, status) in [
@@ -628,7 +741,7 @@ mod tests {
         let (_t, root) = fixture();
         std::fs::create_dir_all(root.join("sub")).unwrap();
         std::fs::write(root.join("sub/index.html"), "s").unwrap();
-        let h = start_site(folder_site(&root), None, Arc::default()).unwrap();
+        let h = start_site(folder_site(&root), None, Arc::default(), None).unwrap();
         let port = h.local_addr().port();
         let host = format!("127.0.0.1:{port}");
         let with = |path: &str, extra: &str| request_with(port, "GET", path, &host, extra);
@@ -652,7 +765,7 @@ mod tests {
     #[test]
     fn head_sends_no_body() {
         let (_t, root) = fixture();
-        let h = start_site(folder_site(&root), None, Arc::default()).unwrap();
+        let h = start_site(folder_site(&root), None, Arc::default(), None).unwrap();
         let port = h.local_addr().port();
         let (head, body) = request(port, "HEAD", "/style.css", &format!("127.0.0.1:{port}"));
         assert!(head.starts_with("http/1.1 200"), "{head}");
@@ -667,7 +780,7 @@ mod tests {
     #[test]
     fn binds_loopback_only() {
         let (_t, root) = fixture();
-        let h = start_site(folder_site(&root), None, Arc::default()).unwrap();
+        let h = start_site(folder_site(&root), None, Arc::default(), None).unwrap();
         assert!(h.local_addr().ip().is_loopback());
         assert_eq!(
             h.origin(),
@@ -678,7 +791,7 @@ mod tests {
     #[test]
     fn event_stream_has_no_store() {
         let (_t, root) = fixture();
-        let h = start_site(folder_site(&root), None, Arc::default()).unwrap();
+        let h = start_site(folder_site(&root), None, Arc::default(), None).unwrap();
         let port = h.local_addr().port();
         let mut s = events(port);
         h.reload();
@@ -753,7 +866,7 @@ mod tests {
     #[test]
     fn disk_change_triggers_reload() {
         let (_t, root) = fixture();
-        let h = start_site(folder_site(&root), None, Arc::default()).unwrap();
+        let h = start_site(folder_site(&root), None, Arc::default(), None).unwrap();
         let mut s = events(h.local_addr().port());
         // A watch may take a moment to arm: write again until it is seen.
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -994,7 +1107,7 @@ mod tests {
     #[test]
     fn watcher_starts_on_first_subscriber() {
         let (_t, root) = fixture();
-        let h = start_site(folder_site(&root), None, Arc::default()).unwrap();
+        let h = start_site(folder_site(&root), None, Arc::default(), None).unwrap();
         let mut rx = h.subscribe();
         // No page listening: a disk change reloads nothing.
         std::fs::write(root.join("style.css"), "p{color:red}").unwrap();
@@ -1013,7 +1126,7 @@ mod tests {
         let root = base.join("proj").join("site");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("index.html"), "<body>hi</body>").unwrap();
-        let h = start_site(folder_site(&root), None, Arc::default()).unwrap();
+        let h = start_site(folder_site(&root), None, Arc::default(), None).unwrap();
         let port = h.local_addr().port();
         let (a, b) = (events(port), events(port));
         assert!(until(Duration::from_secs(2), || h.watching()));
@@ -1044,7 +1157,7 @@ mod tests {
     #[test]
     fn paused_site_stays_unwatched_until_resume() {
         let (_t, root) = fixture();
-        let h = start_site(folder_site(&root), None, Arc::default()).unwrap();
+        let h = start_site(folder_site(&root), None, Arc::default(), None).unwrap();
         let port = h.local_addr().port();
         // Resumed with no page listening: still nothing to watch for.
         h.pause();
@@ -1074,7 +1187,7 @@ mod tests {
             entry: "/index.html".into(),
             alone_file: Some(file.clone()),
         };
-        let h = start_site(site, Some(key(&file)), Arc::default()).unwrap();
+        let h = start_site(site, Some(key(&file)), Arc::default(), None).unwrap();
         assert!(!h.watching());
         let mut s = events(h.local_addr().port());
         assert!(write_until_reload(&mut s, &file));
@@ -1087,5 +1200,82 @@ mod tests {
         assert!(!h.watching());
         h.resume();
         assert!(h.watching());
+    }
+
+    /// True once nothing accepts connections on `port`.
+    fn closed(port: u16) -> bool {
+        TcpStream::connect(("127.0.0.1", port)).is_err()
+    }
+
+    #[test]
+    fn idle_site_closes_its_port() {
+        let (_t, root) = fixture();
+        let previews = Previews::with_idle(Duration::from_millis(300));
+        let port = open_index(&previews, &root);
+        assert_eq!(get(port, "/index.html").0.get(..12), Some("http/1.1 200"));
+        // No page connects: the port closes once the idle time passes.
+        assert!(until(Duration::from_secs(3), || closed(port)));
+        assert_eq!(previews.site_count(), 0);
+    }
+
+    #[test]
+    fn listening_page_keeps_the_port_open() {
+        let (_t, root) = fixture();
+        let previews = Previews::with_idle(Duration::from_millis(300));
+        let port = open_index(&previews, &root);
+        let page = events(port);
+        std::thread::sleep(Duration::from_millis(900));
+        assert!(!closed(port), "closed with a page listening");
+        assert!(get(port, "/style.css").0.starts_with("http/1.1 200"));
+        // The page leaves: closed after the idle time, not before.
+        let left = Instant::now();
+        drop(page);
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!closed(port), "closed before the idle time");
+        assert!(until(Duration::from_secs(3), || closed(port)));
+        assert!(left.elapsed() >= Duration::from_millis(300));
+    }
+
+    #[test]
+    fn requests_keep_an_idle_site_open() {
+        let (_t, root) = fixture();
+        let previews = Previews::with_idle(Duration::from_millis(500));
+        let port = open_index(&previews, &root);
+        // A page whose client can't run (its CSP blocks it) still loads
+        // files: each request counts as use.
+        for _ in 0..6 {
+            std::thread::sleep(Duration::from_millis(200));
+            assert!(get(port, "/style.css").0.starts_with("http/1.1 200"));
+        }
+        assert!(until(Duration::from_secs(3), || closed(port)));
+    }
+
+    #[test]
+    fn opening_again_keeps_or_restarts_the_site() {
+        let (_t, root) = fixture();
+        let previews = Previews::with_idle(Duration::from_millis(400));
+        let port = open_index(&previews, &root);
+        // Opening the same root again counts as use.
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(open_index(&previews, &root), port);
+        std::thread::sleep(Duration::from_millis(250));
+        assert!(!closed(port), "closed though opened again");
+        // Once closed, opening again starts a working site.
+        assert!(until(Duration::from_secs(3), || closed(port)));
+        let again = open_index(&previews, &root);
+        assert!(get(again, "/index.html").0.starts_with("http/1.1 200"));
+        assert_eq!(previews.site_count(), 1);
+    }
+
+    #[test]
+    fn overlays_outlive_a_closed_site() {
+        let (_t, root) = fixture();
+        let previews = Previews::with_idle(Duration::from_millis(300));
+        let port = open_index(&previews, &root);
+        let css = key(&root.join("style.css"));
+        previews.set_overlay(&css, Some("p{color:green}".into()));
+        assert!(until(Duration::from_secs(3), || closed(port)));
+        let again = open_index(&previews, &root);
+        assert_eq!(get(again, "/style.css").1, b"p{color:green}");
     }
 }

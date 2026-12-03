@@ -11,6 +11,7 @@ use std::fmt::Write;
 use std::io;
 use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -20,7 +21,7 @@ use crate::files::commands::blocking;
 use crate::files::grants::key;
 use root::{Broad, RootChoice, choose_root};
 use serve::{Overlays, Site};
-use server::{SiteHandle, start_site};
+use server::{IDLE_CLOSE, Idle, SiteHandle, start_site};
 
 /// Where a lone page is served.
 const ALONE_PAGE: &str = "/index.html";
@@ -70,19 +71,79 @@ impl Overlays for OverlayMap {
     }
 }
 
+type Sites = Mutex<HashMap<String, Arc<SiteHandle>>>;
+
+fn lock(sites: &Sites) -> MutexGuard<'_, HashMap<String, Arc<SiteHandle>>> {
+    sites.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Managed state: the overlays and the running sites. A site starts on the
-/// first `preview_open` for its root and its port stays until quit; its
-/// watcher runs only while a page listens (`server::Watch`).
-#[derive(Default)]
+/// first `preview_open` for its root and closes, freeing its port, once no
+/// page has listened and nothing has asked it for anything for
+/// `IDLE_CLOSE`; opening it again starts it on a new port. Its watcher runs
+/// only while a page listens (`server::Watch`). Overlays outlive sites.
 pub struct Previews {
     overlays: Arc<OverlayMap>,
     /// By `grants::key(root)`, or `alone:<page key>` for a lone page.
-    sites: Mutex<HashMap<String, Arc<SiteHandle>>>,
+    sites: Arc<Sites>,
+    idle_after: Duration,
+}
+
+impl Default for Previews {
+    fn default() -> Self {
+        Previews::with_idle(IDLE_CLOSE)
+    }
 }
 
 impl Previews {
+    /// Sites close after `idle_after` unused (tests use a short one).
+    pub fn with_idle(idle_after: Duration) -> Self {
+        Previews {
+            overlays: Arc::default(),
+            sites: Arc::default(),
+            idle_after,
+        }
+    }
+
     fn sites(&self) -> MutexGuard<'_, HashMap<String, Arc<SiteHandle>>> {
-        self.sites.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.sites)
+    }
+
+    #[cfg(test)]
+    pub fn site_count(&self) -> usize {
+        self.sites().len()
+    }
+
+    /// Closes the site `site_key` on `port` if it's still unused since
+    /// `seen`. Under the sites lock, so `site()` either hands it out first
+    /// (counting as use: it stays) or finds it gone and starts a new one.
+    fn idle(&self, site_key: String) -> Idle {
+        let sites = Arc::downgrade(&self.sites);
+        let close = move |port: u16, seen: u64| {
+            let Some(sites) = sites.upgrade() else {
+                return true;
+            };
+            let closed = {
+                let mut map = lock(&sites);
+                match map.get(&site_key) {
+                    Some(h) if h.local_addr().port() == port => {
+                        if !h.idle_since(seen) {
+                            return false;
+                        }
+                        map.remove(&site_key)
+                    }
+                    // Replaced, or a site that lost the race to start.
+                    _ => return true,
+                }
+            };
+            // Stops its listener, after the lock is released.
+            drop(closed);
+            true
+        };
+        Idle {
+            after: self.idle_after,
+            close: Arc::new(close),
+        }
     }
 
     /// The origin of the site `site_key`, started with `site()` if new.
@@ -93,11 +154,19 @@ impl Previews {
         site: impl FnOnce() -> Site,
     ) -> Result<String, FileError> {
         if let Some(h) = self.sites().get(&site_key) {
+            // Handed out again: not idle.
+            h.touch();
             return Ok(h.origin());
         }
         // Started without the lock: binding takes a moment, and overlay
         // pushes must not wait for it.
-        let ours = Arc::new(start_site(site(), alone_page, self.overlays.clone())?);
+        let idle = self.idle(site_key.clone());
+        let ours = Arc::new(start_site(
+            site(),
+            alone_page,
+            self.overlays.clone(),
+            Some(idle),
+        )?);
         // Another call may have started the same site meanwhile: the first
         // one in wins, so a root keeps one origin. Ours stops when dropped,
         // after the lock is released.
