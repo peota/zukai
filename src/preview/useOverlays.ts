@@ -13,7 +13,13 @@ function targetOf(
   previewing: ReadonlySet<string>,
 ): PreviewTarget | null {
   if (!isTextKind(tab.kind)) return null;
-  if (tab.file) return tab.file.unsaved ? { path: tab.file.path } : null;
+  // A File's unsaved text matters only to a shown preview: with none, no
+  // dirty File's text crosses IPC.
+  if (tab.file) {
+    return tab.file.unsaved && previewing.size > 0
+      ? { path: tab.file.path }
+      : null;
+  }
   if (tab.diff) return null;
   return previewKind(tab, false) === "html" && previewing.has(tab.id)
     ? { scratchpad: tab.id }
@@ -37,12 +43,14 @@ interface Entry {
 }
 
 /**
- * Pushes unsaved text of File Tabs (file.unsaved) and of HTML Scratchpads
- * being previewed; clears when no longer unsaved or closed.
+ * Pushes unsaved text of File Tabs (file.unsaved) while any HTML preview is
+ * shown, and of HTML Scratchpads being previewed; clears when no longer
+ * unsaved, closed, or (a File) when the last preview closes.
  *
  * `previewing` is the Tab ids in Split or Preview. `loadContent` gives a
- * Tab's text as it becomes pushable (a Tab just unsaved, a restored one, or
- * a Scratchpad whose preview just opened, which is empty until then).
+ * Tab's text as it becomes pushable (a Tab just unsaved, a restored one, a
+ * dirty File when the first preview opens, or a Scratchpad whose preview
+ * just opened, which is empty until then).
  * Errors are dropped: a failed push only leaves the disk's text showing.
  */
 export function useOverlays(
