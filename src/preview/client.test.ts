@@ -2,19 +2,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import client from "../../src-tauri/src/preview/client.js?raw";
 
 let post: ReturnType<typeof vi.fn>;
+let reload: ReturnType<typeof vi.fn>;
+let added: [string, EventListenerOrEventListenerObject, unknown][] = [];
 
-function key(init: KeyboardEventInit) {
+function key(init: KeyboardEventInit & { altGr?: boolean }) {
+  const { altGr, ...rest } = init;
   const e = new KeyboardEvent("keydown", {
     bubbles: true,
     cancelable: true,
-    ...init,
+    ...rest,
   });
+  if (altGr) e.getModifierState = (s) => s === "AltGraph";
   document.body.dispatchEvent(e);
   return e;
 }
 
 beforeEach(() => {
   post = vi.fn();
+  reload = vi.fn();
+  added = [];
+  const add = window.addEventListener.bind(window);
+  vi.spyOn(window, "addEventListener").mockImplementation((t, l, o) => {
+    added.push([t, l, o]);
+    add(t, l, o);
+  });
   vi.stubGlobal(
     "EventSource",
     class {
@@ -27,10 +38,17 @@ beforeEach(() => {
     configurable: true,
   });
   vi.stubGlobal("open", window.open);
-  new Function(client)();
+  const loc = {
+    href: location.href,
+    origin: location.origin,
+    reload,
+  };
+  new Function("location", client)(loc);
 });
 
 afterEach(() => {
+  for (const [t, l, o] of added) window.removeEventListener(t, l, o as boolean);
+  vi.restoreAllMocks();
   // @ts-expect-error restoring the own-property shadow
   delete window.top;
   // @ts-expect-error restoring the own-property shadow
@@ -83,5 +101,61 @@ describe("preview client script", () => {
       { zukai: "open", url: new URL("/y.html", location.href).href },
       "*",
     );
+  });
+
+  it("forwards Ctrl+Shift+V exactly once", () => {
+    key({ key: "V", code: "KeyV", ctrlKey: true, shiftKey: true });
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not forward AltGr characters", () => {
+    const e = key({ key: "@", ctrlKey: true, altKey: true, altGr: true });
+    key({ key: "AltGraph", altKey: true, ctrlKey: true });
+    expect(post).not.toHaveBeenCalled();
+    expect(e.defaultPrevented).toBe(false);
+  });
+
+  it("does not forward Option-only characters", () => {
+    const e = key({ key: "™", altKey: true });
+    expect(post).not.toHaveBeenCalled();
+    expect(e.defaultPrevented).toBe(false);
+  });
+
+  it("Ctrl+Shift+Z is left to the page", () => {
+    const e = key({ key: "Z", ctrlKey: true, shiftKey: true });
+    expect(post).not.toHaveBeenCalled();
+    expect(e.defaultPrevented).toBe(false);
+  });
+
+  it("Ctrl+Shift+R reloads", () => {
+    const e = key({ key: "R", ctrlKey: true, shiftKey: true });
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(e.defaultPrevented).toBe(true);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("F5 reloads", () => {
+    key({ key: "F5" });
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("Ctrl+P is prevented and not forwarded", () => {
+    const e = key({ key: "p", ctrlKey: true });
+    expect(e.defaultPrevented).toBe(true);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("Ctrl+Backspace and Ctrl+ArrowLeft are left to the page", () => {
+    const a = key({ key: "Backspace", ctrlKey: true });
+    const b = key({ key: "ArrowLeft", ctrlKey: true });
+    expect(post).not.toHaveBeenCalled();
+    expect(a.defaultPrevented || b.defaultPrevented).toBe(false);
+  });
+
+  it("F2 is forwarded", () => {
+    const e = key({ key: "F2", code: "F2" });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(e.defaultPrevented).toBe(true);
   });
 });

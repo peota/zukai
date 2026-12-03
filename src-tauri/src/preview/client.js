@@ -29,13 +29,20 @@
     window.parent.postMessage(msg, "*");
   }
 
+  var NAV =
+    /^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown|Backspace|Delete|Enter|Tab|Escape|Control|Meta|Shift|Alt|AltGraph)$/;
+
   window.addEventListener(
     "keydown",
     function (e) {
-      if (/^(Control|Meta|Alt|Shift)$/.test(e.key)) return;
+      if (
+        e.key === "AltGraph" ||
+        (e.getModifierState && e.getModifierState("AltGraph"))
+      )
+        return;
       var mod = e.ctrlKey || e.metaKey;
       var k = String(e.key).toLowerCase();
-      if (e.key === "F5" || (mod && !e.shiftKey && k === "r")) {
+      if (e.key === "F5" || (mod && k === "r")) {
         e.preventDefault();
         location.reload();
         return;
@@ -46,13 +53,11 @@
       }
       if (
         mod &&
-        !e.shiftKey &&
-        !e.altKey &&
-        "cvxazy".indexOf(k) !== -1 &&
+        ("cxazy".indexOf(k) !== -1 || (k === "v" && !e.shiftKey)) &&
         k.length === 1
       )
         return;
-      if (mod || e.altKey || /^F([1-9]|1[0-2])$/.test(e.key)) {
+      if (/^F([1-9]|1[0-2])$/.test(e.key) || (mod && !NAV.test(e.key))) {
         e.preventDefault();
         post({
           zukai: "key",
