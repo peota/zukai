@@ -44,8 +44,14 @@ pub enum RootChoice {
 }
 
 /// `file` canonical; `granted` = the granted root holding it
-/// (`Grants::root_of`), if any.
-pub fn choose_root(file: &Path, granted: Option<&Path>, broad: &Broad) -> RootChoice {
+/// (`Grants::root_of`), if any; `granted_is_library` = that root is the
+/// Library (`Grants::root`), not an Added folder.
+pub fn choose_root(
+    file: &Path,
+    granted: Option<&Path>,
+    granted_is_library: bool,
+    broad: &Broad,
+) -> RootChoice {
     let dir = file.parent().unwrap_or(file);
     let Some(root) = granted else {
         // A root the user didn't choose: refuse broad folders.
@@ -57,9 +63,12 @@ pub fn choose_root(file: &Path, granted: Option<&Path>, broad: &Broad) -> RootCh
     };
     let root_key = key(root);
     // Nearest folder with `.git`, searching up but never above the root.
+    // The Library's own `.git` (git sync) doesn't make it one project; an
+    // Added folder's does.
     for d in dir.ancestors() {
         let k = key(d);
-        if d.join(".git").exists() {
+        let library = granted_is_library && k == root_key;
+        if !library && d.join(".git").exists() {
             return RootChoice::Folder(d.to_path_buf());
         }
         if k == root_key || d.parent().is_none() {
@@ -108,7 +117,7 @@ mod tests {
         let r = base.join("R");
         fs::create_dir_all(r.join("proj/.git")).unwrap();
         let f = file_in(&r.join("proj/site"), "index.html");
-        assert_eq!(choose_root(&f, Some(&r), &broad), RootChoice::Folder(r.join("proj")));
+        assert_eq!(choose_root(&f, Some(&r), false, &broad), RootChoice::Folder(r.join("proj")));
     }
 
     #[test]
@@ -117,7 +126,7 @@ mod tests {
         fs::create_dir_all(base.join(".git")).unwrap();
         let r = base.join("R");
         let f = file_in(&r.join("proj/site"), "index.html");
-        assert_eq!(choose_root(&f, Some(&r), &broad), RootChoice::Folder(r.join("proj")));
+        assert_eq!(choose_root(&f, Some(&r), false, &broad), RootChoice::Folder(r.join("proj")));
     }
 
     #[test]
@@ -125,7 +134,7 @@ mod tests {
         let (_t, base, broad) = setup();
         let r = base.join("R");
         let f = file_in(&r.join("proj/site"), "index.html");
-        assert_eq!(choose_root(&f, Some(&r), &broad), RootChoice::Folder(r.join("proj")));
+        assert_eq!(choose_root(&f, Some(&r), false, &broad), RootChoice::Folder(r.join("proj")));
     }
 
     #[test]
@@ -133,14 +142,14 @@ mod tests {
         let (_t, base, broad) = setup();
         let r = base.join("R");
         let f = file_in(&r, "index.html");
-        assert_eq!(choose_root(&f, Some(&r), &broad), RootChoice::Folder(r.clone()));
+        assert_eq!(choose_root(&f, Some(&r), false, &broad), RootChoice::Folder(r.clone()));
     }
 
     #[test]
     fn outside_file_uses_its_folder() {
         let (_t, base, broad) = setup();
         let f = file_in(&base.join("X/site"), "index.html");
-        assert_eq!(choose_root(&f, None, &broad), RootChoice::Folder(base.join("X/site")));
+        assert_eq!(choose_root(&f, None, false, &broad), RootChoice::Folder(base.join("X/site")));
     }
 
     #[test]
@@ -148,10 +157,10 @@ mod tests {
         let (_t, base, broad) = setup();
         let dl = base.join("home").join("Downloads");
         let f = file_in(&dl, "r.html");
-        assert_eq!(choose_root(&f, None, &broad), RootChoice::Alone { refused: dl });
+        assert_eq!(choose_root(&f, None, false, &broad), RootChoice::Alone { refused: dl });
         let home = base.join("home");
         let f = file_in(&home, "r.html");
-        assert_eq!(choose_root(&f, None, &broad), RootChoice::Alone { refused: home });
+        assert_eq!(choose_root(&f, None, false, &broad), RootChoice::Alone { refused: home });
     }
 
     #[test]
@@ -160,5 +169,33 @@ mod tests {
         assert!(broad.refuses(Path::new("/")));
         #[cfg(windows)]
         assert!(broad.refuses(Path::new(r"C:\")));
+    }
+
+    #[test]
+    fn library_root_git_is_ignored() {
+        // A Library kept in git (sync on): its own .git is not a project.
+        let (_t, base, broad) = setup();
+        let r = base.join("Library");
+        fs::create_dir_all(r.join(".git")).unwrap();
+        let f = file_in(&r.join("proj/site"), "index.html");
+        assert_eq!(choose_root(&f, Some(&r), true, &broad), RootChoice::Folder(r.join("proj")));
+        // A repository inside the Library still counts.
+        fs::create_dir_all(r.join("proj/.git")).unwrap();
+        assert_eq!(choose_root(&f, Some(&r), true, &broad), RootChoice::Folder(r.join("proj")));
+        let f = file_in(&r.join("notes/deep"), "a.html");
+        assert_eq!(choose_root(&f, Some(&r), true, &broad), RootChoice::Folder(r.join("notes")));
+        // A page directly in the Library: the Library is the top.
+        let f = file_in(&r, "top.html");
+        assert_eq!(choose_root(&f, Some(&r), true, &broad), RootChoice::Folder(r.clone()));
+    }
+
+    #[test]
+    fn added_folder_root_git_counts() {
+        // An Added folder that is a repository serves as one project.
+        let (_t, base, broad) = setup();
+        let r = base.join("Repo");
+        fs::create_dir_all(r.join(".git")).unwrap();
+        let f = file_in(&r.join("proj/site"), "index.html");
+        assert_eq!(choose_root(&f, Some(&r), false, &broad), RootChoice::Folder(r.clone()));
     }
 }

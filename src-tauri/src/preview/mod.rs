@@ -309,7 +309,13 @@ pub async fn preview_open(
         match target {
             Target::Path(p) => {
                 let file = g.check(&p)?;
-                let choice = choose_root(&file, g.root_of(&file).as_deref(), &Broad::system());
+                let granted = g.root_of(&file);
+                // Slot 0 is the Library; any other granted root is Added.
+                let is_library = match (&granted, g.root()) {
+                    (Some(r), Some(lib)) => key(r) == key(&lib),
+                    _ => false,
+                };
+                let choice = choose_root(&file, granted.as_deref(), is_library, &Broad::system());
                 previews.open_file(&file, choice)
             }
             Target::Scratchpad(id) => previews.open_scratchpad(&id),
