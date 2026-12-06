@@ -407,17 +407,25 @@ body {
 .z-diff .cm-editor .cm-gutters .cm-deletedLineGutter {
   background: var(--z-diff-delete);
 }
-/* "N unchanged lines": a quiet full-width row in the UI face, no glyphs. */
+/*
+ * "N unchanged lines": a quiet full-width row in the UI face, no glyphs.
+ * The gap around it is a clear border, not a margin: CodeMirror measures a
+ * block widget's border box, so a margin would push the text below down
+ * while the gutter (line numbers, change bars) stayed put.
+ */
 .z-diff .cm-editor .cm-content .cm-collapsedLines {
-  margin: 4px 0;
+  margin: 0;
+  border-block: 4px solid transparent;
+  background-clip: padding-box;
   padding: 4px 14px;
-  background: var(--z-active-line);
+  background-color: var(--z-active-line);
   color: var(--z-faint);
   font-family: var(--z-font-ui);
   font-size: calc(var(--z-ui-font) - 1px);
 }
 .z-diff .cm-editor .cm-content .cm-collapsedLines:hover {
-  background: var(--z-row-hover);
+  /* Not the shorthand: it would reset the clip and paint the border. */
+  background-color: var(--z-row-hover);
   color: var(--z-muted);
 }
 .z-diff .cm-editor .cm-content .cm-collapsedLines::before,
