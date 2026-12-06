@@ -235,12 +235,17 @@ export function RichEditor(p: RichEditorProps) {
       return true;
     };
 
-    /** A press on a checklist item's box (drawn left of its text) ticks it. */
+    /**
+     * A press on a checklist item's box (drawn before its text: on the left,
+     * or on the right in a right-to-left item) ticks it.
+     */
     const onMouseDown = (v: EditorView, e: MouseEvent) => {
       const li = e.target;
       if (e.button !== 0 || !(li instanceof HTMLLIElement)) return false;
       if (li.dataset.itemType !== "task") return false;
-      if (e.clientX >= li.getBoundingClientRect().left) return false;
+      const box = li.getBoundingClientRect();
+      const rtl = getComputedStyle(li).direction === "rtl";
+      if (rtl ? e.clientX <= box.right : e.clientX >= box.left) return false;
       e.preventDefault();
       if (v.editable) toggleTaskAt(v, v.posAtDOM(li, 0));
       return true;

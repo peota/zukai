@@ -86,3 +86,36 @@ describe("links", () => {
     expect(slug("  Zoom in / out ")).toBe("zoom-in--out");
   });
 });
+
+describe("renderMarkdown direction", () => {
+  it("gives each block the direction of its own text", () => {
+    const d = dom(
+      [
+        "# כותרת",
+        "",
+        "English first, then עברית.",
+        "",
+        "- פריט ראשון",
+        "  - nested item",
+        "",
+        "> ציטוט",
+        "",
+        "```",
+        "שלום = 1",
+        "```",
+      ].join("\n"),
+    );
+    expect(d.querySelector("h1")?.getAttribute("dir")).toBe("rtl");
+    expect(d.querySelector("p")?.getAttribute("dir")).toBe("ltr");
+    expect(d.querySelector("ul")?.getAttribute("dir")).toBe("rtl");
+    expect(d.querySelector("li")?.getAttribute("dir")).toBe("rtl");
+    expect(d.querySelector("li li")?.getAttribute("dir")).toBe("ltr");
+    expect(d.querySelector("blockquote")?.getAttribute("dir")).toBe("rtl");
+    expect(d.querySelector("pre")?.getAttribute("dir")).toBe("ltr");
+  });
+
+  it("keeps a dir written in the note's own HTML", () => {
+    const d = dom('<p dir="rtl">plain English</p>');
+    expect(d.querySelector("p")?.getAttribute("dir")).toBe("rtl");
+  });
+});

@@ -623,13 +623,17 @@ export function EditorHost(props: EditorHostProps) {
         if (e.current.language !== id || !e.view.dom.isConnected) return;
         // Python's blocks are its indentation, so Enter and Tab must step by
         // the file's own unit (usually 4 spaces), not CodeMirror's 2.
+        // Markdown's lines each read in the direction of their own text, so
+        // a Hebrew or Arabic line runs right to left.
         const full =
           id === "python"
             ? [
                 ext,
                 indentUnit.of(detectIndentUnit(e.view.state.doc.toString())),
               ]
-            : ext;
+            : id === "markdown"
+              ? [ext, EditorView.perLineTextDirection.of(true)]
+              : ext;
         e.view.dispatch({ effects: e.language.reconfigure(full) });
       },
       (err: unknown) => console.error(`load language ${id} failed`, err),

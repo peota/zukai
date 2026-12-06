@@ -1,5 +1,6 @@
 import DOMPurify from "dompurify";
 import { Marked } from "marked";
+import { DIRECTED_TAGS, textDirection } from "./direction";
 
 const md = new Marked({ gfm: true, breaks: false, async: false });
 
@@ -48,6 +49,15 @@ purifier.addHook("afterSanitizeAttributes", (node) => {
     node.id = slug(node.textContent ?? "");
   }
   if (node.tagName === "A") node.setAttribute("rel", "noreferrer");
+  // Each block reads in the direction of its own text (Hebrew, Arabic…),
+  // unless the note's own HTML says otherwise; code reads left to right.
+  if (node.hasAttribute("dir")) return;
+  if (node.tagName === "PRE") {
+    node.setAttribute("dir", "ltr");
+  } else if (DIRECTED_TAGS.has(node.tagName)) {
+    const dir = textDirection(node.textContent ?? "");
+    if (dir) node.setAttribute("dir", dir);
+  }
 });
 
 /**

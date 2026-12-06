@@ -540,6 +540,14 @@ body {
 .z-rich .ProseMirror > blockquote {
   max-width: 70ch;
 }
+/*
+ * A right-to-left block sits against the column's right edge, so its text
+ * lines up with right-to-left headings rather than ending at 70ch.
+ */
+.z-md > [dir="rtl"],
+.z-rich .ProseMirror > [dir="rtl"] {
+  margin-left: auto;
+}
 .z-md > :first-child {
   margin-top: 0;
 }
@@ -581,7 +589,7 @@ body {
 }
 .z-md ul,
 .z-md ol {
-  padding-left: 1.5em;
+  padding-inline-start: 1.5em;
 }
 .z-md ul {
   list-style: disc;
@@ -640,8 +648,9 @@ body {
   font-size: 0.87em;
 }
 .z-md blockquote {
-  padding: 2px 0 2px 1em;
-  border-left: 3px solid var(--z-hairline-strong);
+  padding-block: 2px;
+  padding-inline: 1em 0;
+  border-inline-start: 3px solid var(--z-hairline-strong);
   color: var(--z-muted);
 }
 .z-md hr {
@@ -665,7 +674,7 @@ body {
 .z-md th,
 .z-md td {
   padding: 7px 14px;
-  text-align: left;
+  text-align: start;
   vertical-align: top;
   border-bottom: 1px solid var(--z-hairline);
   min-width: 64px;
@@ -675,7 +684,7 @@ body {
 }
 .z-md th + th,
 .z-md td + td {
-  border-left: 1px solid var(--z-hairline);
+  border-inline-start: 1px solid var(--z-hairline);
 }
 .z-md th {
   background: var(--z-sunken);
@@ -683,10 +692,10 @@ body {
   font-weight: 600;
 }
 .z-md tr:first-child > th:first-child {
-  border-top-left-radius: 7px;
+  border-start-start-radius: 7px;
 }
 .z-md tr:first-child > th:last-child {
-  border-top-right-radius: 7px;
+  border-start-end-radius: 7px;
 }
 .z-md tbody tr:hover > td {
   background: var(--z-row-hover);
@@ -699,10 +708,11 @@ body {
 /* Checklists: drawn boxes in the accent, never glyphs. */
 .z-md li:has(> input[type="checkbox"]) {
   list-style: none;
-  margin-left: -1.5em;
+  margin-inline-start: -1.5em;
 }
 .z-md input[type="checkbox"] {
-  margin: 0 0.55em 0 0;
+  margin: 0;
+  margin-inline-end: 0.55em;
   width: 15px;
   height: 15px;
   vertical-align: -2px;
@@ -734,11 +744,11 @@ body {
   list-style: none;
   position: relative;
 }
-/* The box sits left of the item, where a click ticks it (RichEditor). */
+/* The box sits before the item, where a click ticks it (RichEditor). */
 .z-rich .ProseMirror li[data-item-type="task"]::before {
   content: "";
   position: absolute;
-  left: -1.45em;
+  inset-inline-start: -1.45em;
   top: 0.3em;
   width: 15px;
   height: 15px;
@@ -761,7 +771,7 @@ body {
 .z-rich .ProseMirror li[data-item-type="task"][data-checked="true"]::after {
   content: "";
   position: absolute;
-  left: -1.45em;
+  inset-inline-start: -1.45em;
   top: 0.3em;
   width: 15px;
   height: 15px;

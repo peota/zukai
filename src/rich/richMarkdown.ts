@@ -29,6 +29,7 @@ import { $nodeSchema, $remark, getMarkdown } from "@milkdown/kit/utils";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified, type Processor } from "unified";
+import { directionPlugin } from "./direction";
 
 /** An mdast node, as far as this module looks at one. */
 type MdNode = {
@@ -225,6 +226,7 @@ export function richPlugins(): MilkdownPlugin[] {
     history,
     listener,
     clipboard,
+    directionPlugin,
   ].flat();
 }
 
