@@ -832,7 +832,13 @@ describe("App", () => {
     );
     // An edit (the cursor is in the heading), then Ctrl+Shift+M at once:
     // well within the debounce, nothing written yet.
-    fireEvent.click(r.getByRole("button", { name: "Heading 2" }));
+    // The toolbar appears once the editor has mounted, a moment after its text.
+    const h2 = await r.findByRole(
+      "button",
+      { name: "Heading 2" },
+      { timeout: 5000 },
+    );
+    fireEvent.click(h2);
     expect(h.replaced).toEqual([]);
     act(() => {
       fireEvent.keyDown(rich, {
