@@ -783,7 +783,8 @@ mockIPC(
 /**
  * ?demo opens a ready-made workspace (sidebar open, a note, a script and a
  * Scratchpad), for screenshots. ?mode=light|dark, ?light=, ?dark= and
- * ?accent= pick the theme. ?reset starts empty.
+ * ?accent= pick the theme. ?scratch=N adds N more Scratchpads (the
+ * Scratchpads list's overflow). ?reset starts empty.
  */
 function demoSession(params: URLSearchParams): string {
   const fileTab = (
@@ -819,6 +820,27 @@ function demoSession(params: URLSearchParams): string {
     title: "curl -s localhost:8080/health …",
   };
   delete (s1 as { file?: unknown }).file;
+  const firstLines = [
+    "SELECT id, status FROM orders WHERE created_at > now() - interval '1 day'",
+    "",
+    "# Questions for the 1:1",
+    '{"event":"checkout","ms":4100}',
+    "- [ ] rotate the staging token",
+    "kubectl -n checkout rollout restart deploy/workers",
+    "// why does the pool not re-resolve?",
+    "",
+    "ssh bastion -L 5432:db.internal:5432",
+  ];
+  const extra = Array.from(
+    { length: Number(params.get("scratch") ?? 0) },
+    (_, i) => {
+      const id = `x${i + 1}`;
+      scratch[id] = { ext: "txt", text: firstLines[i % firstLines.length] };
+      const tab: { file?: unknown } = fileTab(id, "x", "plaintext");
+      delete tab.file;
+      return { ...tab, title: `Scratchpad ${i + 2}` };
+    },
+  );
   return JSON.stringify({
     version: 3,
     tabs: [
@@ -833,6 +855,7 @@ function demoSession(params: URLSearchParams): string {
       },
       { ...fileTab("f4", "logo.svg", "plaintext"), kind: "image" },
       { ...fileTab("f5", "runbook.pdf", "plaintext"), kind: "pdf" },
+      ...extra,
     ],
     activeId: params.get("tab") ?? "f2",
     closed: [],

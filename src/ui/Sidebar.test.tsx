@@ -247,6 +247,51 @@ describe("Sidebar", () => {
     expect(p.onScratchpadActivate).toHaveBeenCalledWith("s2");
   });
 
+  it("lists five Scratchpads, the active one kept, the rest behind Show more", () => {
+    const many = Array.from({ length: 9 }, (_, i) => ({
+      id: `s${i + 1}`,
+      title: `Scratchpad ${i + 1}`,
+      kind: "text" as const,
+      hint: i === 0 ? "SELECT * FROM orders" : "",
+    }));
+    setup({ scratchpads: many, activeId: "s9", activePath: null });
+    const list = screen.getByRole("list", { name: "Scratchpads" });
+    const titles = () =>
+      within(list)
+        .getAllByRole("listitem")
+        .map((el) => el.textContent);
+    // The active one takes the last slot rather than hide behind the toggle.
+    expect(titles()).toEqual([
+      "Scratchpad 1SELECT * FROM orders",
+      "Scratchpad 2",
+      "Scratchpad 3",
+      "Scratchpad 4",
+      "Scratchpad 9",
+    ]);
+    expect(screen.getByLabelText("9 scratchpads")).toHaveTextContent("9");
+    const toggle = screen.getByRole("button", { name: "Show 4 more" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(titles()).toHaveLength(9);
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+    expect(titles()).toHaveLength(5);
+  });
+
+  it("shows every Scratchpad when hiding one wouldn't save a row", () => {
+    const six = Array.from({ length: 6 }, (_, i) => ({
+      id: `s${i}`,
+      title: `Scratchpad ${i}`,
+      kind: "text" as const,
+    }));
+    setup({ scratchpads: six });
+    expect(
+      within(screen.getByRole("list", { name: "Scratchpads" })).getAllByRole(
+        "listitem",
+      ),
+    ).toHaveLength(6);
+    expect(screen.queryByRole("button", { name: /Show/ })).toBeNull();
+  });
+
   it("highlights the active Scratchpad in its list", () => {
     setup({ activeId: "s1", activePath: null });
     const items = within(

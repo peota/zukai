@@ -63,6 +63,11 @@ export interface SidebarState {
   expanded: string[];
   /** File Tab ids last viewed, newest first: the sidebar's Recent list. */
   recent: string[];
+  /**
+   * Scratchpad Tab ids, most recently active first: the order of the
+   * sidebar's Scratchpads list. Absent in Sessions from before it.
+   */
+  scratchpads?: string[];
 }
 
 /** Where a Canvas Tab was looking (Excalidraw's scroll and zoom). */

@@ -51,6 +51,7 @@ import { isTextKind, kindOf } from "../model/kinds";
 import type { SidebarState, TabState, WorkspaceState } from "../model/types";
 import { movedPath } from "../model/workspace";
 import type { ScratchpadItem, NewItem } from "../ui/Sidebar";
+import { byRecency } from "../model/scratchpads";
 import type { CloneForm } from "../ui/CloneDialog";
 import { isUnder, parentOf, splitName } from "../ui/libraryEntries";
 import type { SaveAsOptions } from "./files/save";
@@ -94,6 +95,8 @@ export interface LibraryDeps {
   showNotice(text: string): void;
   /** The active Tab's File is revealed in the tree (Settings). */
   revealActive: boolean;
+  /** Text Scratchpads' first lines, by Tab id (see useScratchHints). */
+  scratchHints?: Readonly<Record<string, string>>;
 }
 
 /** The Library on the Workspace: what the Sidebar shows and does. */
@@ -292,6 +295,12 @@ function dropDirAt(p: DragPoint, rs: RootState | null): string | null {
   return rs.root;
 }
 
+/** A Scratchpad's hint, unless its title already says enough. */
+function hintFor(t: TabState, hint = ""): string {
+  // A title the user chose stands alone; so does one the hint repeats.
+  return t.renamed || hint === t.title ? "" : hint;
+}
+
 /**
  * The Library: its root, the lazily listed tree, search, the Scratchpads list, and
  * every operation, wired to the Workspace's Tabs (spec 5.1–5.4).
@@ -301,7 +310,7 @@ export function useLibrary(d: LibraryDeps): LibraryApi {
   const { keyOf } = d;
   const { openPaths, flushTabs, withTabsLocked, rewriteTabPaths } = d;
   const { recheckTabs } = d;
-  const { saveAs, saveTo, showNotice, revealActive } = d;
+  const { saveAs, saveTo, showNotice, revealActive, scratchHints } = d;
 
   const [rootState, setRootStateRaw] = useState<RootState | null>(null);
   const rootRef = useRef<RootState | null>(null);
@@ -1082,14 +1091,23 @@ export function useLibrary(d: LibraryDeps): LibraryApi {
     [query, results],
   );
   const { tabs, activeId } = state;
+  const scratchOrder = sidebar.scratchpads;
   const scratchpads = useMemo(
     () =>
-      tabs
-        // A pinned Scratchpad is listed under Pinned instead; a diff Tab
-        // (no File either) isn't a Scratchpad.
-        .filter((t) => !t.file && !t.pinned && t.kind !== "diff")
-        .map((t) => ({ id: t.id, title: t.title, kind: t.kind })),
-    [tabs],
+      byRecency(
+        tabs
+          // A pinned Scratchpad is listed under Pinned instead; a diff Tab
+          // (no File either) isn't a Scratchpad.
+          .filter((t) => !t.file && !t.pinned && t.kind !== "diff")
+          .map((t) => ({
+            id: t.id,
+            title: t.title,
+            kind: t.kind,
+            hint: hintFor(t, scratchHints?.[t.id]),
+          })),
+        scratchOrder ?? [],
+      ),
+    [tabs, scratchHints, scratchOrder],
   );
   const activePath = tabs.find((t) => t.id === activeId)?.file?.path ?? null;
 

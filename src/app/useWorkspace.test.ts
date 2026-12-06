@@ -199,7 +199,9 @@ describe("useWorkspace close", () => {
   it("loads a never-loaded Tab before deciding how to close it", async () => {
     disk.b = "note";
     const { result } = await mount();
-    expect(m.readScratchpad).not.toHaveBeenCalledWith("b");
+    // The sidebar's hint peeks at the text without loading the Tab.
+    await waitFor(() => expect(m.readScratchpad).toHaveBeenCalledWith("b"));
+    m.readScratchpad.mockClear();
     // Its text is known only once loaded: then it asks.
     await closeAnswering(result, "b");
     const readB = m.readScratchpad.mock.calls.findIndex(([id]) => id === "b");

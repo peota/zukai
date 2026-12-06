@@ -174,6 +174,11 @@ function parseSidebar(v: unknown): SidebarState {
     recent: Array.isArray(v.recent)
       ? v.recent.filter((x): x is string => typeof x === "string")
       : [],
+    ...(Array.isArray(v.scratchpads) && {
+      scratchpads: v.scratchpads.filter(
+        (x): x is string => typeof x === "string",
+      ),
+    }),
   };
 }
 

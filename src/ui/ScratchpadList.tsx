@@ -1,4 +1,6 @@
+import { useState } from "react";
 import type { Kind } from "../model/kinds";
+import { visibleScratchpads } from "../model/scratchpads";
 import { Icon } from "./icons";
 import { SectionHeading } from "./SectionHeading";
 import type { PointerHandlers } from "./useFolderDrag";
@@ -7,6 +9,8 @@ export interface ScratchpadItem {
   id: string;
   title: string;
   kind: Kind;
+  /** Its first line, shown faint after an automatic title ("" for none). */
+  hint?: string;
 }
 
 export interface ScratchpadListProps {
@@ -21,7 +25,11 @@ export interface ScratchpadListProps {
   swallowClick(): boolean;
 }
 
-/** The open Scratchpads, below the Library tree (spec 5.2). */
+/**
+ * The open Scratchpads, below the Library tree (spec 5.2), most recently
+ * active first. Past a handful it shows the first few and a "Show N more"
+ * row, so the Library above keeps the room.
+ */
 export function ScratchpadList({
   items,
   activeId,
@@ -31,25 +39,47 @@ export function ScratchpadList({
   draggedId = null,
   swallowClick,
 }: ScratchpadListProps) {
+  const [expanded, setExpanded] = useState(false);
   if (items.length === 0) return null;
+  const capped = visibleScratchpads(items, activeId);
+  const hidden = items.length - capped.length;
+  const togglable = hidden > 0;
+  const shown = expanded ? items : capped;
   // One stop in the Tab order: the active Scratchpad, else the first.
-  const stop = items.some((i) => i.id === activeId) ? activeId : items[0].id;
+  const stop = shown.some((i) => i.id === activeId) ? activeId : shown[0].id;
   return (
     // Docked at the sidebar's foot under a full-width hairline: these live
     // outside the Library, and the tree scrolls behind the edge.
     <section className="-mx-2 mt-1 flex max-h-[40%] min-h-0 shrink-0 flex-col border-t border-hairline px-2 [&>div:first-child]:mt-3">
-      <SectionHeading label="SCRATCHPADS" />
+      <SectionHeading label="SCRATCHPADS">
+        {togglable && (
+          <span
+            className="px-1.5 font-normal tracking-normal tabular-nums"
+            aria-label={`${items.length} scratchpads`}
+          >
+            {items.length}
+          </span>
+        )}
+      </SectionHeading>
       <ul
         aria-label="Scratchpads"
-        className="flex min-h-0 flex-col gap-px overflow-y-auto pb-3"
+        className={
+          "flex min-h-0 flex-col gap-px overflow-y-auto " +
+          (togglable ? "" : "pb-3")
+        }
       >
-        {items.map((item) => {
+        {shown.map((item) => {
           const active = item.id === activeId;
           return (
             <li
               key={item.id}
               aria-current={active ? "true" : undefined}
-              title={item.title}
+              title={
+                item.hint
+                  ? `${item.title}
+${item.hint}`
+                  : item.title
+              }
               tabIndex={item.id === stop ? 0 : -1}
               onKeyDown={(e) => {
                 const li = e.currentTarget;
@@ -95,11 +125,33 @@ export function ScratchpadList({
                 name={item.kind === "canvas" ? "canvas" : "scratchpad"}
                 className={active ? "text-accent" : "text-muted"}
               />
-              <span className="min-w-0 flex-1 truncate">{item.title}</span>
+              <span className="min-w-0 flex-1 truncate">
+                {item.title}
+                {item.hint && (
+                  <span className="ml-2 text-faint">{item.hint}</span>
+                )}
+              </span>
             </li>
           );
         })}
       </ul>
+      {togglable && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((x) => !x)}
+          className="mt-px mb-3 flex h-8 shrink-0 cursor-default items-center gap-2 rounded-[6px] px-2 text-left text-faint outline-none hover:bg-row-hover hover:text-muted focus-visible:shadow-[inset_0_0_0_1px_var(--z-accent-soft)]"
+        >
+          <span className="w-3.5 shrink-0" />
+          <Icon
+            name="chevronDown"
+            className={expanded ? "rotate-180" : undefined}
+          />
+          <span className="min-w-0 flex-1 truncate">
+            {expanded ? "Show fewer" : `Show ${hidden} more`}
+          </span>
+        </button>
+      )}
     </section>
   );
 }

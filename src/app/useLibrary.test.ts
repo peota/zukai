@@ -667,7 +667,7 @@ describe("useLibrary", () => {
     ]);
     await waitFor(() =>
       expect(result.current.library.scratchpads).toEqual([
-        { id: "a", title: "My: idea", kind: "text" },
+        { id: "a", title: "My: idea", kind: "text", hint: "" },
       ]),
     );
     await act(() => result.current.library.scratchpadMove("a", PROJ));
@@ -1195,6 +1195,8 @@ describe("sidebar state", () => {
       width: 480,
       expanded: [PROJ],
       recent: [],
+      // The active Scratchpad heads the Scratchpads list.
+      scratchpads: ["a"],
     });
     act(() => result.current.setSidebarWidth(300));
     await settle();
@@ -1203,6 +1205,7 @@ describe("sidebar state", () => {
       width: 300,
       expanded: [PROJ],
       recent: [],
+      scratchpads: ["a"],
     });
   });
 

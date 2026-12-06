@@ -71,12 +71,14 @@ import {
 import type { TextBridge } from "../editor/EditorHost";
 import type { RichSync } from "../rich/RichEditor";
 import { useLibrary, type LibraryApi } from "./useLibrary";
+import { isTextScratchpad, useScratchHints } from "./useScratchHints";
 import { useGitSync, type GitSyncApi } from "../git/useGitSync";
 import { isUnder } from "../ui/libraryEntries";
 import { pdfPositions } from "../pdf/positions";
 import {
   closeScratchpad,
   deleteScratchpad,
+  readScratchpad,
   startupMark,
   writeScratchpad,
 } from "../storage/api";
@@ -120,7 +122,11 @@ const sameSidebar = (a: SidebarState, b: SidebarState) =>
   a.expanded.length === b.expanded.length &&
   a.expanded.every((p, i) => p === b.expanded[i]) &&
   a.recent.length === b.recent.length &&
-  a.recent.every((id, i) => id === b.recent[i]);
+  a.recent.every((id, i) => id === b.recent[i]) &&
+  sameIds(a.scratchpads ?? [], b.scratchpads ?? []);
+
+const sameIds = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((id, i) => id === b[i]);
 
 const platform = detectPlatform();
 const keyOf = (p: string) => pathKey(p, platform);
@@ -483,14 +489,27 @@ export function useWorkspace(): Workspace {
   const { renameFile, reopenEntry, pickAndOpen, save, saveAll, saveAs } = files;
   const { requestFormat, showNotice, hasPending } = files;
 
+  // A hint peeks at the text without loading the Tab: Tabs stay lazy.
+  const peekScratchpad = useCallback(
+    (id: string) =>
+      contents.has(id)
+        ? Promise.resolve(contents.get(id)!)
+        : readScratchpad(id),
+    [contents],
+  );
+  const scratchHints = useScratchHints(ready, state.tabs, peekScratchpad);
+  const { touch: touchHint } = scratchHints;
+
   const setContent = useCallback(
     (id: string, text: string) => {
       // The editor reports a reload's own text back: nothing new to write.
       if (contents.get(id) === text || refuseEdit(id)) return;
       contents.set(id, text);
       saver.schedule(id, () => contents.get(id) ?? text);
+      const tab = stateRef.current.tabs.find((t) => t.id === id);
+      if (tab && isTextScratchpad(tab)) touchHint(id, text);
     },
-    [contents, saver, refuseEdit],
+    [contents, saver, refuseEdit, touchHint],
   );
 
   const activate = useCallback(
@@ -721,6 +740,7 @@ export function useWorkspace(): Workspace {
     saveTo,
     showNotice,
     revealActive: settings.revealActiveFile,
+    scratchHints: scratchHints.hints,
   });
   const collapseLibrary = library.collapseAll;
 
@@ -1269,7 +1289,18 @@ export function useWorkspace(): Workspace {
     if (!ready) return;
     const s = stateRef.current;
     const tab = s.tabs.find((t) => t.id === state.activeId);
-    if (!tab?.file) return;
+    if (!tab || tab.kind === "diff") return;
+    // A Scratchpad goes to the front of the Scratchpads list instead.
+    if (!tab.file) {
+      patchSidebar({
+        scratchpads: touchRecent(
+          sidebarRef.current.scratchpads ?? [],
+          tab.id,
+          s,
+        ),
+      });
+      return;
+    }
     patchSidebar({
       recent: touchRecent(sidebarRef.current.recent, tab.id, s),
     });
