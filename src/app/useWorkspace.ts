@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { applyUiScale } from "./uiScale";
 import { emit } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { detectPlatform, type Command } from "./shortcuts";
@@ -1212,6 +1213,8 @@ export function useWorkspace(): Workspace {
       const mark = (event: string) =>
         startupMark(event).catch(logError("startup log"));
       void mark("restored");
+      // At its Interface size before it's seen: no jump after showing.
+      await applyUiScale(settingsRef.current.uiScale);
       try {
         await getCurrentWindow().show();
         void mark("shown");

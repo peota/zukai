@@ -37,7 +37,10 @@ function UnsavedDot({ className = "" }: { className?: string }) {
     <span
       data-testid="unsaved-dot"
       aria-hidden="true"
-      className={"size-2 shrink-0 rounded-full bg-muted " + className}
+      className={
+        "size-2 shrink-0 rounded-full bg-[color-mix(in_srgb,var(--z-text)_70%,transparent)] " +
+        className
+      }
     />
   );
 }
@@ -83,6 +86,8 @@ export interface TabBarProps {
   onCloseSplit(a: string): void;
   /** A dragged (ordinary) Tab's pointer is below the bar, at x, y. */
   onDragOut?(id: string, x: number, y: number): void;
+  /** Bumped (with a Tab's id) to start renaming it, e.g. from its menu. */
+  renameRequest?: { id: string; seq: number } | null;
   /** The dragged Tab was released below the bar. */
   onDropOut?(id: string, x: number, y: number): void;
   /** The drag ended anywhere else (or on Esc) after going below the bar. */
@@ -118,8 +123,8 @@ function itemsOf(
 
 /** Pointer travel (px) before a press becomes a drag; less is a click. */
 const DRAG_THRESHOLD = 4;
-/** The bar's gap between Tabs (gap-1). */
-const GAP = 4;
+/** The bar's gap between Tabs (gap-0.5). */
+const GAP = 2;
 
 interface Drag {
   id: string;
@@ -159,6 +164,7 @@ export function TabBar({
   onDragOut,
   onDropOut,
   onDragOutEnd,
+  renameRequest,
   inset = 0,
 }: TabBarProps) {
   const items = itemsOf(tabs, splits);
@@ -189,6 +195,41 @@ export function TabBar({
   useEffect(() => {
     activeRef.current?.scrollIntoView({ inline: "nearest", block: "nearest" });
   }, [activeId]);
+
+  // Rename from outside (the Tab's menu): each new request once.
+  const [seenRename, setSeenRename] = useState(renameRequest?.seq);
+  if (renameRequest && renameRequest.seq !== seenRename) {
+    setSeenRename(renameRequest.seq);
+    if (!tabs.find((t) => t.id === renameRequest.id)?.locked) {
+      setEditing(renameRequest.id);
+    }
+  }
+
+  // Overflow: which ends of the strip are scrolled out of view (they fade),
+  // and whether the All tabs list is needed.
+  const [ends, setEnds] = useState({ left: false, right: false });
+  const measure = () => {
+    const el = barRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 1;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setEnds((e) =>
+      e.left === left && e.right === right ? e : { left, right },
+    );
+  };
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    for (const child of el.children) ro.observe(child);
+    return () => ro.disconnect();
+  });
+  const overflowing = ends.left || ends.right;
+  const [allMenu, setAllMenu] = useState<{ x: number; y: number } | null>(null);
+  const allRef = useRef<HTMLButtonElement>(null);
 
   const dragging = dragView?.moving ?? false;
   useEffect(() => {
@@ -318,6 +359,38 @@ export function TabBar({
     return 0;
   };
 
+  /** Arrows move between tabs (and show them); Home and End to the ends. */
+  const onTabKey = (e: KeyboardEvent<HTMLDivElement>, index: number) => {
+    if (e.target !== e.currentTarget) return; // the rename field
+    const last = items.length - 1;
+    const to =
+      e.key === "ArrowRight"
+        ? Math.min(index + 1, last)
+        : e.key === "ArrowLeft"
+          ? Math.max(index - 1, 0)
+          : e.key === "Home"
+            ? 0
+            : e.key === "End"
+              ? last
+              : null;
+    if (to !== null) {
+      e.preventDefault();
+      if (to === index) return;
+      onActivate(items[to].focused.id);
+      const els = barRef.current?.querySelectorAll<HTMLElement>("[role=tab]");
+      els?.[to]?.focus();
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onActivate(items[index].focused.id);
+    } else if (e.key === "F2") {
+      const tab = items[index].members[0];
+      if (items[index].members.length === 1 && !tab.locked) {
+        e.preventDefault();
+        setEditing(tab.id);
+      }
+    }
+  };
+
   const openMenu = (e: ReactMouseEvent, id: string | null) => {
     if ((e.target as Element).closest("input")) return; // native menu
     e.preventDefault();
@@ -327,179 +400,231 @@ export function TabBar({
 
   return (
     <div
-      ref={barRef}
-      role="tablist"
       // The bar's empty space moves the window; a double-click maximizes.
       data-tauri-drag-region=""
       style={inset ? { paddingLeft: inset } : undefined}
-      className="z-no-scrollbar flex h-11 min-w-0 flex-1 items-end gap-0.5 overflow-x-auto overflow-y-hidden bg-chrome px-2 pt-2.5"
-      onWheel={onWheel}
+      className="flex h-11 min-w-0 flex-1 items-end pl-2"
       onContextMenu={(e) => openMenu(e, null)}
     >
-      {items.map((item, index) => {
-        const tab = item.members[0];
-        const joined = item.members.length === 2;
-        const active = item.members.some((m) => m.active);
-        const label = item.members.map((m) => m.title).join(" | ");
-        // A Split's pin is on its members that aren't diff Tabs.
-        const pinnedMember = item.members.find((m) => m.pinned);
-        const closeItem = () =>
-          joined ? onCloseSplit(tab.id) : onClose(tab.id);
-        const shift = shiftOf(index);
-        const unsaved = item.members.some((m) => m.unsaved);
-        const note = unsaved ? " (unsaved)" : "";
-        const lifted = dragView?.moving && dragView.from === index;
-        return (
-          <div
-            key={tab.id}
-            ref={active ? activeRef : undefined}
-            role="tab"
-            aria-selected={active}
-            aria-label={joined ? label + note : undefined}
-            title={(joined ? label : tooltipOf(tab)) + note}
-            onClick={(e) => {
-              if (swallowClick.current) {
-                swallowClick.current = false;
-                return;
+      <div
+        ref={barRef}
+        role="tablist"
+        aria-label="Tabs"
+        data-tauri-drag-region=""
+        className={
+          "z-tabs z-no-scrollbar flex h-full min-w-0 flex-[0_1_auto] items-end gap-0.5 overflow-x-auto overflow-y-hidden pt-2.5" +
+          (ends.left ? " z-fade-start" : "") +
+          (ends.right ? " z-fade-end" : "") +
+          (dragging ? " is-dragging" : "")
+        }
+        onWheel={onWheel}
+        onScroll={measure}
+      >
+        {items.map((item, index) => {
+          const tab = item.members[0];
+          const joined = item.members.length === 2;
+          const active = item.members.some((m) => m.active);
+          const label = item.members.map((m) => m.title).join(" | ");
+          // A Split's pin is on its members that aren't diff Tabs.
+          const pinnedMember = item.members.find((m) => m.pinned);
+          const closeItem = () =>
+            joined ? onCloseSplit(tab.id) : onClose(tab.id);
+          const shift = shiftOf(index);
+          const unsaved = item.members.some((m) => m.unsaved);
+          const note = unsaved ? " (unsaved)" : "";
+          const lifted = dragView?.moving && dragView.from === index;
+          return (
+            <div
+              key={tab.id}
+              ref={active ? activeRef : undefined}
+              role="tab"
+              aria-selected={active}
+              // One stop in the Tab order: the active tab; arrows move on.
+              tabIndex={active ? 0 : -1}
+              onKeyDown={(e) => onTabKey(e, index)}
+              aria-label={
+                (joined
+                  ? label
+                  : tab.title + (tab.folder ? ` · ${tab.folder}` : "")) + note
               }
-              // A click on a joined tab's title activates that member.
-              const id = (e.target as Element).closest<HTMLElement>(
-                "[data-member]",
-              )?.dataset.member;
-              onActivate(id ?? item.focused.id);
-            }}
-            onMouseDown={(e) => {
-              if (e.button === 1) e.preventDefault(); // no autoscroll
-            }}
-            onAuxClick={(e) => {
-              if (e.button === 1) {
-                e.preventDefault();
-                closeItem();
+              title={(joined ? label : tooltipOf(tab)) + note}
+              onClick={(e) => {
+                if (swallowClick.current) {
+                  swallowClick.current = false;
+                  return;
+                }
+                // A click on a joined tab's title activates that member.
+                const id = (e.target as Element).closest<HTMLElement>(
+                  "[data-member]",
+                )?.dataset.member;
+                onActivate(id ?? item.focused.id);
+              }}
+              onMouseDown={(e) => {
+                if (e.button === 1) e.preventDefault(); // no autoscroll
+              }}
+              onAuxClick={(e) => {
+                if (e.button === 1) {
+                  e.preventDefault();
+                  closeItem();
+                }
+              }}
+              onDoubleClick={() => {
+                if (!joined && !tab.locked) setEditing(tab.id);
+              }}
+              onContextMenu={(e) => openMenu(e, tab.id)}
+              onPointerDown={(e) => onPointerDown(e, index)}
+              onPointerMove={onPointerMove}
+              onPointerUp={(e) => endDrag(e, true)}
+              onPointerCancel={(e) => endDrag(e, false)}
+              style={
+                shift !== 0
+                  ? { transform: `translateX(${shift}px)` }
+                  : undefined
               }
-            }}
-            onDoubleClick={() => {
-              if (!joined && !tab.locked) setEditing(tab.id);
-            }}
-            onContextMenu={(e) => openMenu(e, tab.id)}
-            onPointerDown={(e) => onPointerDown(e, index)}
-            onPointerMove={onPointerMove}
-            onPointerUp={(e) => endDrag(e, true)}
-            onPointerCancel={(e) => endDrag(e, false)}
-            style={
-              shift !== 0 ? { transform: `translateX(${shift}px)` } : undefined
-            }
-            className={
-              "group flex h-[34px] min-w-[120px] flex-[0_1_220px] cursor-default select-none items-center gap-2 rounded-t-[8px] pr-1.5 pl-3 text-ui " +
-              (joined ? "max-w-[380px] " : "max-w-[220px] ") +
-              (lifted ? "relative z-10 shadow-float " : "") +
-              (active
-                ? (lifted ? "" : "z-tab-flare relative z-[1] ") +
-                  "bg-editor text-text"
-                : "text-muted hover:bg-row-hover hover:text-text")
-            }
-          >
-            {editing === tab.id && !joined ? (
-              <RenameInput
-                tab={tab}
-                onSubmit={(name) => onRename(tab.id, name)}
-                onClose={() => setEditing(null)}
-              />
-            ) : joined ? (
-              <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                {item.members.map((m, i) => (
-                  <Fragment key={m.id}>
-                    {i === 1 && (
+              className={
+                // As wide as its name, within limits (the active tab may show
+                // more of a long one); all shrink together when the bar is
+                // full, the active one least (its name stays readable).
+                "z-tab group relative flex h-[34px] flex-[0_1_auto] cursor-default select-none items-center gap-2 rounded-t-[8px] pr-1.5 pl-3 text-ui outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--z-focus)] " +
+                (joined
+                  ? active
+                    ? "min-w-[200px] max-w-[440px] "
+                    : "min-w-[160px] max-w-[400px] "
+                  : active
+                    ? "min-w-[160px] max-w-[320px] "
+                    : "min-w-[96px] max-w-[240px] ") +
+                (lifted ? "z-10 shadow-float " : "") +
+                (active
+                  ? (lifted ? "" : "z-tab-flare z-[1] ") + "bg-editor text-text"
+                  : "z-tab-idle text-muted hover:text-text")
+              }
+            >
+              <span aria-hidden="true" className="z-tab-sep" />
+              {editing === tab.id && !joined ? (
+                <RenameInput
+                  tab={tab}
+                  onSubmit={(name) => onRename(tab.id, name)}
+                  onClose={() => setEditing(null)}
+                />
+              ) : joined ? (
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  {item.members.map((m, i) => (
+                    <Fragment key={m.id}>
+                      {i === 1 && (
+                        <span
+                          aria-hidden="true"
+                          className="h-3.5 w-px shrink-0 bg-hairline-strong"
+                        />
+                      )}
                       <span
-                        aria-hidden="true"
-                        className="h-3.5 w-px shrink-0 bg-hairline-strong"
-                      />
-                    )}
+                        data-member={m.id}
+                        className={
+                          "flex min-w-0 max-w-[200px] items-center gap-1.5 " +
+                          (active && m !== item.focused ? "text-muted" : "")
+                        }
+                      >
+                        <TabIcon
+                          tab={m}
+                          accent={active && m === item.focused}
+                          onUnpin={onUnpin}
+                        />
+                        <span className="min-w-0 truncate">{m.title}</span>
+                      </span>
+                    </Fragment>
+                  ))}
+                </span>
+              ) : (
+                <>
+                  <TabIcon tab={tab} accent={active} onUnpin={onUnpin} />
+                  <span className="flex min-w-0 flex-1 items-baseline">
                     <span
-                      data-member={m.id}
                       className={
-                        "min-w-0 flex-1 truncate " +
-                        (active && m !== item.focused ? "text-muted" : "")
+                        "min-w-0 truncate " +
+                        (tab.file?.missing
+                          ? "line-through decoration-faint"
+                          : "")
                       }
                     >
-                      {m.title}
+                      {tab.title}
                     </span>
-                  </Fragment>
-                ))}
-              </span>
-            ) : (
-              <>
-                <Icon
-                  name={iconFor(tab)}
-                  size={15}
-                  className={active ? "text-accent" : "text-faint"}
-                />
-                <span className="min-w-0 flex-1 truncate">
-                  <span
+                    {/* The folder tells same-named Files apart: it keeps some room. */}
+                    {tab.folder && (
+                      <span className="max-w-[12ch] shrink-0 truncate text-faint">
+                        {`\u00a0· ${tab.folder}`}
+                      </span>
+                    )}
+                  </span>
+                </>
+              )}
+              {pinnedMember ? (
+                // Pinned: the pin leads the name; no close here.
+                unsaved && (
+                  <span className="flex size-5 shrink-0 items-center justify-center">
+                    <UnsavedDot />
+                  </span>
+                )
+              ) : (
+                <span className="relative flex size-5 shrink-0 items-center justify-center">
+                  {unsaved && (
+                    <UnsavedDot className="absolute group-hover:invisible" />
+                  )}
+                  <button
+                    type="button"
+                    aria-label={`Close ${joined ? label : tab.title}${note}`}
+                    tabIndex={-1}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      closeItem();
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
                     className={
-                      tab.file?.missing ? "line-through decoration-faint" : ""
+                      "flex size-5 shrink-0 items-center justify-center rounded-[4px] text-faint hover:bg-row-sel hover:text-text " +
+                      (active && !unsaved
+                        ? ""
+                        : "invisible group-hover:visible")
                     }
                   >
-                    {tab.title}
-                  </span>
-                  {tab.folder && (
-                    <span className="text-faint">{` · ${tab.folder}`}</span>
-                  )}
+                    <CloseIcon />
+                  </button>
                 </span>
-              </>
-            )}
-            {pinnedMember ? (
-              <>
-                {unsaved && <UnsavedDot />}
-                <button
-                  type="button"
-                  aria-label={`Unpin ${joined ? label : tab.title}${note}`}
-                  title="Unpin"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onUnpin(pinnedMember.id);
-                  }}
-                  onDoubleClick={(e) => e.stopPropagation()}
-                  className="flex size-6 shrink-0 items-center justify-center rounded-[5px] text-faint hover:bg-row-sel hover:text-text"
-                >
-                  <Icon name="pin" size={13} />
-                </button>
-              </>
-            ) : (
-              <span className="relative flex size-6 shrink-0 items-center justify-center">
-                {unsaved && (
-                  <UnsavedDot className="absolute group-hover:invisible" />
-                )}
-                <button
-                  type="button"
-                  aria-label={`Close ${joined ? label : tab.title}${note}`}
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    closeItem();
-                  }}
-                  onDoubleClick={(e) => e.stopPropagation()}
-                  className={
-                    "flex size-6 shrink-0 items-center justify-center rounded-[5px] text-faint hover:bg-row-sel hover:text-text " +
-                    (active && !unsaved ? "" : "invisible group-hover:visible")
-                  }
-                >
-                  <CloseIcon />
-                </button>
-              </span>
-            )}
-          </div>
-        );
-      })}
-      {/* + makes a text Tab at once; the narrow ▾ beside it (or a
-          right-click on +) offers a canvas too. */}
-      <div className="mb-[3px] ml-1 flex shrink-0 items-center">
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {/* Outside the strip, so they stay in reach however many tabs are open:
+          All tabs (only when they don't all fit), then +, which makes a text
+          Tab at once; the ▾ beside it (or a right-click on +) offers a canvas. */}
+      <div className="mb-[3px] ml-1 flex shrink-0 items-center gap-px">
+        {overflowing && (
+          <button
+            ref={allRef}
+            type="button"
+            aria-label="All tabs"
+            title="All tabs"
+            aria-haspopup="menu"
+            aria-expanded={allMenu !== null}
+            data-z-all-tabs=""
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              if (allMenu) return setAllMenu(null);
+              const box = allRef.current?.getBoundingClientRect();
+              setAllMenu(box ? { x: box.left, y: box.bottom + 4 } : null);
+            }}
+            className={
+              "mr-1 flex size-7 items-center justify-center rounded-[6px] hover:bg-row-hover hover:text-text " +
+              (allMenu ? "bg-row-hover text-text" : "text-muted")
+            }
+          >
+            <Icon name="bulletList" size={15} />
+          </button>
+        )}
         <button
           ref={plusRef}
           type="button"
           aria-label="New Tab"
           title="New Tab"
-          tabIndex={-1}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={onNew}
           onContextMenu={(e) => {
             e.preventDefault();
@@ -517,14 +642,14 @@ export function TabBar({
           aria-haspopup="menu"
           aria-expanded={newMenu !== null}
           data-z-new-menu=""
-          tabIndex={-1}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => (newMenu ? setNewMenu(null) : openNewMenu())}
           onContextMenu={(e) => {
             e.preventDefault();
             e.stopPropagation();
           }}
           className={
-            "flex h-7 w-4 items-center justify-center rounded-[5px] hover:bg-row-hover hover:text-text " +
+            "flex h-7 w-5 items-center justify-center rounded-[6px] hover:bg-row-hover hover:text-text " +
             (newMenu ? "bg-row-hover text-text" : "text-faint")
           }
         >
@@ -548,7 +673,62 @@ export function TabBar({
           onDismiss={() => setNewMenu(null)}
         />
       )}
+      {allMenu && (
+        <Menu
+          label="All tabs"
+          x={allMenu.x}
+          y={allMenu.y}
+          ignoreSelector="[data-z-all-tabs]"
+          items={items.map((it) => ({
+            label: it.members.map((m) => m.title).join(" | "),
+            lead: (
+              <Icon
+                name={iconFor(it.focused)}
+                size={15}
+                className="text-faint"
+              />
+            ),
+            checked: it.members.some((m) => m.active),
+            onSelect: () => onActivate(it.focused.id),
+          }))}
+          onDismiss={() => setAllMenu(null)}
+        />
+      )}
     </div>
+  );
+}
+
+/**
+ * A Tab's icon: its Kind's, in the accent while it's the one shown; a
+ * pinned Tab's is the pin, which unpins it.
+ */
+function TabIcon({
+  tab,
+  accent,
+  onUnpin,
+}: {
+  tab: TabBarItem;
+  accent: boolean;
+  onUnpin(id: string): void;
+}) {
+  const tone = accent ? "text-accent" : "text-faint";
+  if (!tab.pinned)
+    return <Icon name={iconFor(tab)} size={15} className={tone} />;
+  return (
+    <button
+      type="button"
+      aria-label={`Unpin ${tab.title}`}
+      title="Pinned: click to unpin"
+      tabIndex={-1}
+      onClick={(e) => {
+        e.stopPropagation();
+        onUnpin(tab.id);
+      }}
+      onDoubleClick={(e) => e.stopPropagation()}
+      className={`-m-0.5 flex size-5 shrink-0 items-center justify-center rounded-[4px] hover:bg-row-sel hover:text-text ${tone}`}
+    >
+      <Icon name="pin" size={13} />
+    </button>
   );
 }
 

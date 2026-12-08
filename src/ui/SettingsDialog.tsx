@@ -11,6 +11,7 @@ import {
   DEFAULT_UI_FONT_SIZE,
   MAX_UI_FONT_SIZE,
   MIN_UI_FONT_SIZE,
+  UI_SCALES,
 } from "../model/settings";
 import type {
   Accent,
@@ -537,7 +538,21 @@ function Appearance({
           </div>
         </Row>
       </Group>
-      <Group title="Text size">
+      <Group title="Size">
+        <Row
+          label="Interface size"
+          hint="Scales the whole window: text, spacing and icons."
+        >
+          <Segmented
+            label="Interface size"
+            value={String(settings.uiScale)}
+            options={UI_SCALES.map((s) => ({
+              id: String(s),
+              label: `${Math.round(s * 100)}%`,
+            }))}
+            onChange={(v) => onSettings({ uiScale: Number(v) })}
+          />
+        </Row>
         <Row
           label="Interface font size"
           hint="Sidebar, tabs, menus and dialogs."

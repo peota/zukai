@@ -354,6 +354,49 @@ body {
   }
 }
 
+/*
+ * Tabs. An idle tab's hover sits halfway to the editor ground, so it never
+ * outshines the active tab. A 1px x 16px hairline parts idle tabs; it goes
+ * beside the active or hovered tab (their own shape is the edge), and while
+ * dragging.
+ */
+.z-tab-idle:hover {
+  background: color-mix(in srgb, var(--z-editor) 55%, var(--z-chrome));
+}
+.z-tab-sep {
+  position: absolute;
+  left: -1.5px;
+  top: 9px;
+  width: 1px;
+  height: 16px;
+  background: var(--z-hairline-strong);
+  pointer-events: none;
+}
+.z-tab:first-child > .z-tab-sep,
+.z-tab[aria-selected="true"] > .z-tab-sep,
+.z-tab:hover > .z-tab-sep,
+.z-tab[aria-selected="true"] + .z-tab > .z-tab-sep,
+.z-tab:hover + .z-tab > .z-tab-sep,
+.z-tabs.is-dragging .z-tab-sep {
+  visibility: hidden;
+}
+/* A strip with tabs scrolled out of view fades at that end. */
+.z-tabs.z-fade-start {
+  mask-image: linear-gradient(to right, transparent, #000 24px);
+}
+.z-tabs.z-fade-end {
+  mask-image: linear-gradient(to left, transparent, #000 24px);
+}
+.z-tabs.z-fade-start.z-fade-end {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent
+  );
+}
+
 /* The active tab flares into the editor: an 8px concave curve at each
    bottom corner, in the editor ground, so tab and page read as one shape. */
 .z-tab-flare::before,

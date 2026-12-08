@@ -32,6 +32,7 @@ describe("SettingsDialog", () => {
         darkTheme: "graphite",
         accent: "blue",
         uiFontSize: 14,
+        uiScale: 1.25,
         wrapNewTabs: true,
         lineNumbers: false,
         autosaveFiles: false,
@@ -317,5 +318,26 @@ describe("SettingsDialog About", () => {
     expect(
       screen.getByRole("button", { name: "Install and restart" }),
     ).toBeDisabled();
+  });
+});
+
+describe("SettingsDialog Interface size", () => {
+  it("offers the sizes, shows the current one and sets another", () => {
+    const { props } = setup();
+    const group = screen.getByRole("radiogroup", { name: "Interface size" });
+    const choices = within(group).getAllByRole("radio");
+    expect(choices.map((c) => c.textContent)).toEqual([
+      "90%",
+      "100%",
+      "110%",
+      "125%",
+      "150%",
+    ]);
+    expect(within(group).getByRole("radio", { name: "110%" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    fireEvent.click(within(group).getByRole("radio", { name: "100%" }));
+    expect(props.onSettings).toHaveBeenCalledWith({ uiScale: 1 });
   });
 });
