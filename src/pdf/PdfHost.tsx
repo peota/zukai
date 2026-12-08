@@ -264,9 +264,11 @@ export function PdfHost({
   const [uiSeq, setUiSeq] = useState(0);
   const [modeSeq, setModeSeq] = useState(0);
   const toolRef = useRef(tool);
+  const hlColorRef = useRef(hlColor);
   const onInfoRef = useRef(onInfo);
   useLayoutEffect(() => {
     toolRef.current = tool;
+    hlColorRef.current = hlColor;
     onInfoRef.current = onInfo;
   });
 
@@ -330,6 +332,23 @@ export function PdfHost({
           // any sent before: send the tool's colour and thickness after.
           eventBus.on("annotationeditormodechanged", () =>
             setModeSeq((n) => n + 1),
+          );
+          // The Highlight button on a text selection, outside Highlight:
+          // pdf.js asks its host for the mode and makes the mark once it's
+          // on. The mark takes the default colour as it's made, before the
+          // tool's colour is sent again, so set that first.
+          eventBus.on(
+            "showannotationeditorui",
+            ({ mode }: { mode: number }) => {
+              if (mode !== lib.AnnotationEditorType.HIGHLIGHT) return;
+              const ui = uiRef.current;
+              if (ui?.hasSelection) ui.unselectAll();
+              ui?.updateParams(
+                lib.AnnotationEditorParamsType.HIGHLIGHT_COLOR,
+                hlColorRef.current,
+              );
+              setTool("highlight");
+            },
           );
           setPdf({ lib, eventBus, linkService, findController, viewer });
         } catch (err) {

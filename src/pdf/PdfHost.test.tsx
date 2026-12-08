@@ -1066,6 +1066,28 @@ describe("PdfHost", () => {
       expect(ui.updateParams).toHaveBeenCalledWith(21, "#1D5FD1");
     });
 
+    it("selection_highlight_button_switches_to_highlight", async () => {
+      const { v, ui } = await withUi();
+      // Pick a highlight colour, then go back to Select.
+      fireEvent.click(screen.getByRole("button", { name: "Highlight" }));
+      fireEvent.click(screen.getByRole("button", { name: /Highlight style/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Green" }));
+      fireEvent.click(screen.getByRole("button", { name: "Select" }));
+      expect(modeOf(v)).toBe(0);
+      ui.updateParams.mockClear();
+      // pdf.js's floating Highlight button on a text selection asks for the
+      // mode, and makes the mark once it's on.
+      act(() =>
+        v.eventBus.dispatch("showannotationeditorui", { source: ui, mode: 9 }),
+      );
+      expect(ui.updateParams).toHaveBeenCalledWith(31, "#53FFBC");
+      expect(modeOf(v)).toBe(9);
+      expect(screen.getByRole("button", { name: "Highlight" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    });
+
     it("save_shows_only_when_dirty", async () => {
       const { doc } = await withUi();
       expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();
