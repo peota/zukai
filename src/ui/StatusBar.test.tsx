@@ -199,8 +199,12 @@ describe("StatusBar", () => {
 
   it("a Scratchpad shows UTF-8 and the platform ending, not clickable", () => {
     setup();
-    expect(screen.getByText("UTF-8").tagName).not.toBe("BUTTON");
-    expect(screen.getByText("CRLF").tagName).not.toBe("BUTTON");
+    const format = screen.getByText("UTF-8 · CRLF");
+    expect(format.tagName).not.toBe("BUTTON");
+    expect(format).toHaveAttribute(
+      "title",
+      "A Scratchpad is saved as UTF-8 with CRLF line endings",
+    );
     expect(screen.getByText("Ln 3, Col 17")).toBeInTheDocument();
   });
 
@@ -222,7 +226,7 @@ describe("StatusBar", () => {
     expect(screen.getByText("Saved elsewhere")).toBeInTheDocument();
   });
 
-  it("an Image shows its size, format and file size, read-only", () => {
+  it("an Image shows its size, format and file size, and no Read-only (it's a viewer)", () => {
     setup({
       kindLabel: "Image",
       file: { format: fmt(), readonly: true },
@@ -231,7 +235,7 @@ describe("StatusBar", () => {
     expect(screen.getByText("1920 × 1080")).toBeInTheDocument();
     expect(screen.getByText("PNG")).toBeInTheDocument();
     expect(screen.getByText("2.4 MB")).toBeInTheDocument();
-    expect(screen.getByText("Read-only")).toBeInTheDocument();
+    expect(screen.queryByText("Read-only")).toBeNull();
     expect(screen.queryByText("Image")).toBeNull();
     expect(screen.queryByText("UTF-8")).toBeNull();
     expect(screen.queryAllByRole("button")).toHaveLength(0);
@@ -445,9 +449,11 @@ describe("StatusBar", () => {
     const p = setup({
       file: { format: fmt({ encoding: "windows-1252" }), readonly: false },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Windows-1252" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Encoding: Windows-1252" }),
+    );
     expect(p.onEncodingMenu).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "LF" }));
+    fireEvent.click(screen.getByRole("button", { name: "Line ending: LF" }));
     expect(p.onLineEndingMenu).toHaveBeenCalled();
   });
 
@@ -458,7 +464,9 @@ describe("StatusBar", () => {
         readonly: false,
       },
     });
-    expect(screen.getByRole("button", { name: "Mixed" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Line ending: Mixed" }),
+    ).toBeInTheDocument();
   });
 
   it("shows CRLF for a CRLF File", () => {
@@ -466,7 +474,9 @@ describe("StatusBar", () => {
       platformLineEnding: "lf",
       file: { format: fmt({ lineEnding: "crlf" }), readonly: false },
     });
-    expect(screen.getByRole("button", { name: "CRLF" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Line ending: CRLF" }),
+    ).toBeInTheDocument();
   });
 
   it("a read-only File shows Read-only in place of Ln, Col", () => {
@@ -547,8 +557,34 @@ describe("StatusBar", () => {
       screen.queryByRole("radiogroup", { name: "Markdown preview" }),
     ).toBeNull();
     expect(screen.queryByText(/^Ln /)).toBeNull();
+    // Rich is Markdown by nature: no Language chip saying so again.
+    expect(screen.queryByRole("button", { name: /^Language/ })).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "Markdown" }));
     expect(onChange).toHaveBeenCalledWith("markdown");
+  });
+
+  it("the Language chip names what it is, and shows its picker open", () => {
+    setup({ language: "shell", languageOpen: true });
+    const chip = screen.getByRole("button", { name: "Language: Shell" });
+    expect(chip).toHaveAttribute("aria-haspopup", "dialog");
+    expect(chip).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("the switches take the arrow keys", () => {
+    const onChange = vi.fn();
+    setup({
+      language: "markdown",
+      markdownMode: { mode: "markdown", onChange: vi.fn() },
+      preview: { mode: "edit", onChange },
+    });
+    const edit = screen.getByRole("radio", { name: "Edit" });
+    expect(edit).toHaveAttribute("tabindex", "0");
+    expect(screen.getByRole("radio", { name: "Split" })).toHaveAttribute(
+      "tabindex",
+      "-1",
+    );
+    fireEvent.keyDown(edit, { key: "ArrowRight" });
+    expect(onChange).toHaveBeenCalledWith("split");
   });
 });
 
@@ -612,13 +648,19 @@ describe("StatusBar on a Table Tab", () => {
     expect(screen.getByText("Table")).toBeInTheDocument();
     expect(screen.getByText("52,113 rows")).toBeInTheDocument();
     expect(screen.getByText("6 columns")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Comma" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Delimiter: Comma" }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Header row" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    expect(screen.getByRole("button", { name: "UTF-8" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "CRLF" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Encoding: UTF-8" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Line ending: CRLF" }),
+    ).toBeInTheDocument();
     // No Language chip, no Format, and the grid has no line and column.
     expect(screen.queryByRole("button", { name: "Plain Text" })).toBeNull();
     expect(screen.queryByText(/^Ln /)).toBeNull();
@@ -632,7 +674,7 @@ describe("StatusBar on a Table Tab", () => {
   it("the Delimiter chip opens the four Delimiters, the current one checked", () => {
     const t = table();
     setup({ file: { format: fmt(), readonly: false }, table: t });
-    fireEvent.click(screen.getByRole("button", { name: "Comma" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delimiter: Comma" }));
     const menu = screen.getByRole("menu", { name: "Delimiter" });
     const items = within(menu).getAllByRole("menuitem");
     expect(items.map((i) => i.textContent)).toEqual([
@@ -699,7 +741,9 @@ describe("StatusBar on a Table Tab", () => {
       "aria-checked",
       "true",
     );
-    expect(screen.getByRole("button", { name: "Comma" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Delimiter: Comma" }),
+    ).toBeInTheDocument();
     // Header row does nothing in raw text: no toggle there.
     expect(screen.queryByRole("button", { name: "Header row" })).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "Grid" }));
@@ -734,7 +778,7 @@ describe("StatusBar on a Table Tab", () => {
     const group = screen.getByRole("radiogroup", { name: "Table view" });
     for (const el of [
       screen.getByText("52,113 rows"),
-      screen.getByRole("button", { name: "Comma" }),
+      screen.getByRole("button", { name: "Delimiter: Comma" }),
       screen.getByRole("button", { name: "Header row" }),
     ])
       expect(
@@ -750,16 +794,15 @@ describe("StatusBar on a Table Tab", () => {
     const label = screen.getByText("Table");
     expect(label.tagName).toBe("SPAN");
     expect(label.className).toContain("text-faint");
-    expect(label.className).not.toContain("px-2.5");
+    expect(label.closest("button")).toBeNull();
   });
 
-  it("the Delimiter and Header row chips are in the Tab order, and a click doesn't take focus", () => {
+  it("every control is in the Tab order, and a click doesn't take focus", () => {
     tableBar();
-    for (const b of [
-      screen.getByRole("button", { name: "Comma" }),
-      screen.getByRole("button", { name: "Header row" }),
-    ]) {
-      expect(b).toHaveAttribute("tabindex", "0");
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.length).toBeGreaterThanOrEqual(4);
+    for (const b of buttons) {
+      expect(b).not.toHaveAttribute("tabindex", "-1");
       // A mouse click leaves focus where it was (the app refocuses the grid).
       expect(fireEvent.mouseDown(b)).toBe(false);
     }
@@ -767,16 +810,17 @@ describe("StatusBar on a Table Tab", () => {
 
   it("the Delimiter chip says whether it was guessed or set", () => {
     tableBar({ delimiterSet: false });
-    expect(screen.getByRole("button", { name: "Comma" })).toHaveAttribute(
+    expect(
+      screen.getByRole("button", { name: "Delimiter: Comma" }),
+    ).toHaveAttribute(
       "title",
-      "Guessed from the file — click to change",
+      "Delimiter: guessed from the file, click to change",
     );
     cleanup();
     tableBar({ delimiterSet: true });
-    expect(screen.getByRole("button", { name: "Comma" })).toHaveAttribute(
-      "title",
-      "Set by you",
-    );
+    expect(
+      screen.getByRole("button", { name: "Delimiter: Comma" }),
+    ).toHaveAttribute("title", "Delimiter: set by you");
   });
 
   it("a grid whose Delimiter isn't read yet shows a plain Delimiter chip", () => {

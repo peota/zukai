@@ -395,6 +395,8 @@ describe("App", () => {
               title: "note.md",
               language: "markdown",
               languageGuessed: true,
+              // The Language chip is for the Markdown source, not Rich.
+              markdownMode: "markdown",
               file: { path, format: fmt, fingerprint: print, held: null },
             },
           ],
