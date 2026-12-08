@@ -114,7 +114,7 @@ describe("TabBar", () => {
     expect(tab.querySelector("svg.lucide-git-compare")).not.toBeNull();
   });
 
-  it("a pinned unsaved Tab shows the dot beside the pin", () => {
+  it("a pinned unsaved Tab leads with the pin and ends with the dot", () => {
     setup([
       {
         id: "a",
@@ -126,10 +126,11 @@ describe("TabBar", () => {
       },
     ]);
     const dot = screen.getByTestId("unsaved-dot");
-    const pin = screen.getByRole("button", { name: "Unpin a.json (unsaved)" });
+    const pin = screen.getByRole("button", { name: "Unpin a.json" });
     expect(
-      dot.compareDocumentPosition(pin) & Node.DOCUMENT_POSITION_FOLLOWING,
+      pin.compareDocumentPosition(dot) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(screen.getByRole("tab")).toHaveAccessibleName("a.json (unsaved)");
     expect(screen.queryByRole("button", { name: /^Close/ })).toBeNull();
   });
 
@@ -503,5 +504,79 @@ describe("TabBar", () => {
     fireEvent.pointerMove(joined, { pointerId: 1, buttons: 1, clientX: 160 });
     fireEvent.pointerUp(joined, { pointerId: 1, clientX: 160 });
     expect(p.onMove).toHaveBeenCalledWith("a", 1);
+  });
+});
+
+describe("TabBar keyboard and polish", () => {
+  it("the active tab is the one Tab stop; arrows, Home and End move on", () => {
+    const p = setup([
+      { id: "a", title: "First", active: true },
+      { id: "b", title: "Second", active: false },
+      { id: "c", title: "Third", active: false },
+    ]);
+    const [a, b] = screen.getAllByRole("tab");
+    expect(a).toHaveAttribute("tabindex", "0");
+    expect(b).toHaveAttribute("tabindex", "-1");
+    fireEvent.keyDown(a, { key: "ArrowRight" });
+    expect(p.onActivate).toHaveBeenLastCalledWith("b");
+    fireEvent.keyDown(a, { key: "End" });
+    expect(p.onActivate).toHaveBeenLastCalledWith("c");
+    fireEvent.keyDown(a, { key: "ArrowLeft" });
+    // Already first: nothing to move to.
+    expect(p.onActivate).toHaveBeenCalledTimes(2);
+  });
+
+  it("F2 and a rename request start renaming in place", () => {
+    const { rerender } = render(<></>);
+    const props = {
+      tabs: [{ id: "a", title: "First", active: true }],
+      onActivate: vi.fn(),
+      onClose: vi.fn(),
+      onNew: vi.fn(),
+      onNewCanvas: vi.fn(),
+      onMove: vi.fn(),
+      onRename: vi.fn(),
+      onContextMenu: vi.fn(),
+      onUnpin: vi.fn(),
+      onCloseSplit: vi.fn(),
+    };
+    rerender(<TabBar {...props} renameRequest={null} />);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    rerender(<TabBar {...props} renameRequest={{ id: "a", seq: 1 }} />);
+    const field = screen.getByRole("textbox");
+    expect(field).toHaveValue("First");
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    fireEvent.keyDown(screen.getByRole("tab"), { key: "F2" });
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
+  });
+
+  it("a pinned tab leads with its pin, in place of its icon", () => {
+    setup([{ id: "a", title: "First", active: true, pinned: true }]);
+    const tab = screen.getByRole("tab");
+    const pin = screen.getByRole("button", { name: "Unpin First" });
+    expect(
+      pin.compareDocumentPosition(screen.getByText("First")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(tab.querySelectorAll("svg")).toHaveLength(1);
+  });
+
+  it("a joined tab shows each member's icon", () => {
+    setup(
+      [
+        { id: "a", title: "First", active: true },
+        { id: "b", title: "Second", active: false },
+      ],
+      { splits: [{ a: "a", b: "b", focus: "a" }] },
+    );
+    const tab = screen.getByRole("tab");
+    expect(tab.querySelectorAll("[data-member] svg").length).toBe(2);
+  });
+
+  it("New Tab stays out of the scrolling strip", () => {
+    setup();
+    const plus = screen.getByRole("button", { name: "New Tab" });
+    expect(plus.closest("[role=tablist]")).toBeNull();
   });
 });

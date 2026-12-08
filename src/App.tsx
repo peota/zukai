@@ -313,6 +313,11 @@ export default function App() {
   const [cloning, setCloning] = useState(false);
   /** The side a dragged Tab would split the editor area on, while shown. */
   const [dropZone, setDropZone] = useState<SplitOrientation | null>(null);
+  /** Bumped to rename a Tab in place (its menu's Rename). */
+  const [renameRequest, setRenameRequest] = useState<{
+    id: string;
+    seq: number;
+  } | null>(null);
   const [tabMenu, setTabMenu] = useState<{
     x: number;
     y: number;
@@ -827,7 +832,12 @@ export default function App() {
       <div className="flex h-full min-w-0 flex-1 flex-col" data-z-workspace="">
         {/* The title bar: the sidebar toggle, tabs, then the window controls
             (none on macOS). */}
-        <div className="flex shrink-0 bg-chrome" data-tauri-drag-region="">
+        {/* A hairline under the bar; the active tab covers it, joining the
+            editor (in light themes its ground alone barely shows). */}
+        <div
+          className="flex shrink-0 bg-chrome shadow-[inset_0_-1px_0_var(--z-hairline)]"
+          data-tauri-drag-region=""
+        >
           <SidebarToggle
             open={w.sidebar.open}
             platform={platform}
@@ -874,6 +884,7 @@ export default function App() {
               if (side) w.splitWith(activeId, id, side);
             }}
             onDragOutEnd={() => setDropZone(null)}
+            renameRequest={renameRequest}
           />
           <WindowControls platform={platform} />
         </div>
@@ -1238,6 +1249,13 @@ export default function App() {
             w.state.tabs.find((t) => t.id === tabMenu.tabId)?.file?.path
           }
           onCopyPath={lib.copyPath}
+          renamable={(() => {
+            const t = w.state.tabs.find((x) => x.id === tabMenu.tabId);
+            return !!t && t.kind !== "diff" && !w.shadowUnreadable.has(t.id);
+          })()}
+          onRename={(id) =>
+            setRenameRequest((r) => ({ id, seq: (r?.seq ?? 0) + 1 }))
+          }
           onClose={(id) => void w.closeTab(id)}
           onCloseOthers={(id) =>
             // Pinned Tabs stay open.

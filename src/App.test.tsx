@@ -333,8 +333,10 @@ describe("App", () => {
       const toggle = titleBar.firstElementChild!.querySelector("button")!;
       expect(toggle.getAttribute("aria-label")).toBe("Show sidebar");
       expect(
-        titleBar.firstElementChild?.nextElementSibling?.getAttribute("role"),
-      ).toBe("tablist");
+        titleBar.firstElementChild?.nextElementSibling?.querySelector(
+          "[role=tablist]",
+        ),
+      ).not.toBeNull();
     };
     hidden();
 
