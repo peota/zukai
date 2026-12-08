@@ -5,7 +5,20 @@ import type {
   PDFLinkService,
   PDFViewer,
 } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
-import type { PDFDocumentLoadingTask } from "pdfjs-dist/legacy/build/pdf.mjs";
+import type {
+  PDFDocumentLoadingTask,
+  PDFDocumentProxy,
+} from "pdfjs-dist/legacy/build/pdf.mjs";
+
+/** SPIKE: the bits of pdf.js's AnnotationEditorUIManager used here. */
+interface UiManager {
+  updateParams(type: number, value: unknown): void;
+  undo(): void;
+  redo(): void;
+  commitOrRemove?(): void;
+  unselectAll(): void;
+  readonly hasSelection: boolean;
+}
 import { detectPlatform } from "../app/shortcuts";
 import { isEditorTarget } from "../app/browserGuard";
 import type { FindRequest } from "../find/findExtension";
@@ -18,6 +31,13 @@ import type { PdfInfo, PdfZoom, TabState } from "../model/types";
 import { loadPdfjs, pdfAssetParams, type Pdfjs } from "./pdfjs";
 import { pdfPositions, type PdfPosition } from "./positions";
 import { MAX_ZOOM, MIN_ZOOM } from "./zoom";
+import {
+  AnnotateBar,
+  HIGHLIGHT_COLORS,
+  INK_COLORS,
+  type Tool,
+} from "./AnnotateBar";
+import { writeFileBytes } from "../files/api";
 import "./pdf.css";
 
 export interface PdfHostProps {
@@ -164,6 +184,15 @@ function restore(viewer: PDFViewer, pos: Position | null | undefined) {
 
 const platform = detectPlatform();
 
+/** A failed save, in a few words for the Save button's tooltip. */
+function saveErrorText(err: unknown): string {
+  const e = err as { kind?: unknown; message?: unknown } | null;
+  if (e?.kind === "not_granted") return "Zukai has no access to this file";
+  if (typeof e?.message === "string" && e.message) return e.message;
+  if (typeof err === "string" && err) return err;
+  return "the file couldn't be written";
+}
+
 /** Each PDF Tab's last search, by Tab id: in memory, like a text Tab's. */
 const findStates = new Map<string, PdfFindState>();
 
@@ -220,8 +249,26 @@ export function PdfHost({
    * the scale it already has fires no scale event, yet may end fitting.
    */
   const zoomedRef = useRef<() => void>(() => {});
+  // SPIKE: annotation state.
+  const uiRef = useRef<UiManager | null>(null);
+  const docRef = useRef<PDFDocumentProxy | null>(null);
+  const [tool, setTool] = useState<Tool>("select");
+  const [hlColor, setHlColor] = useState(HIGHLIGHT_COLORS[0].hex);
+  const [inkColor, setInkColor] = useState(INK_COLORS[1].hex);
+  const [textColor, setTextColor] = useState(INK_COLORS[0].hex);
+  const [thickness, setThickness] = useState(3);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  /** Bumped per editor manager (document) and per finished mode switch. */
+  const [uiSeq, setUiSeq] = useState(0);
+  const [modeSeq, setModeSeq] = useState(0);
+  const toolRef = useRef(tool);
+  const hlColorRef = useRef(hlColor);
   const onInfoRef = useRef(onInfo);
   useLayoutEffect(() => {
+    toolRef.current = tool;
+    hlColorRef.current = hlColor;
     onInfoRef.current = onInfo;
   });
 
@@ -250,6 +297,7 @@ export function PdfHost({
           });
           const options: ConstructorParameters<typeof v.PDFViewer>[0] & {
             abortSignal: AbortSignal;
+            enableHighlightFloatingButton: boolean;
           } = {
             container,
             viewer: inner,
@@ -258,15 +306,66 @@ export function PdfHost({
             findController,
             textLayerMode: 1, // TextLayerMode.ENABLE
             annotationMode: lib.AnnotationMode.ENABLE,
-            // Read-only: no annotation editor. Its default (NONE) is a live
-            // mode that installs window keys and document-wide drag/drop.
-            annotationEditorMode: lib.AnnotationEditorType.DISABLE,
+            // SPIKE: the annotation editors (highlight, ink, free text).
+            annotationEditorMode: lib.AnnotationEditorType.NONE,
+            annotationEditorHighlightColors: HIGHLIGHT_COLORS.map(
+              (c) => `${c.name}=${c.hex}`,
+            ).join(","),
+            // Select text in any tool: a "Highlight" button appears on it.
+            enableHighlightFloatingButton: true,
             // Not in pdf.js's typings, but read by its constructor.
             abortSignal: teardown.signal,
           };
           const viewer = new v.PDFViewer(options);
+          // The Highlight button on a text selection sits in the text layer,
+          // where Chromium's press starts a new selection: the click then
+          // finds none to mark. Keep the press from touching the selection.
+          container.addEventListener(
+            "mousedown",
+            (e) => {
+              const t = e.target;
+              if (
+                t instanceof Element &&
+                t.closest(".textLayer .editToolbar")
+              ) {
+                e.preventDefault();
+              }
+            },
+            { capture: true, signal: teardown.signal },
+          );
           linkService.setViewer(viewer);
           viewerRef.current = viewer;
+          // Each document gets its own editor manager: put the tool back on
+          // it (a reload after Save keeps the tool).
+          eventBus.on(
+            "annotationeditoruimanager",
+            ({ uiManager }: { uiManager: UiManager }) => {
+              uiRef.current = uiManager;
+              setUiSeq((n) => n + 1);
+            },
+          );
+          // pdf.js sets an editor's defaults up as its mode first opens, over
+          // any sent before: send the tool's colour and thickness after.
+          eventBus.on("annotationeditormodechanged", () =>
+            setModeSeq((n) => n + 1),
+          );
+          // The Highlight button on a text selection, outside Highlight:
+          // pdf.js asks its host for the mode and makes the mark once it's
+          // on. The mark takes the default colour as it's made, before the
+          // tool's colour is sent again, so set that first.
+          eventBus.on(
+            "showannotationeditorui",
+            ({ mode }: { mode: number }) => {
+              if (mode !== lib.AnnotationEditorType.HIGHLIGHT) return;
+              const ui = uiRef.current;
+              if (ui?.hasSelection) ui.unselectAll();
+              ui?.updateParams(
+                lib.AnnotationEditorParamsType.HIGHLIGHT_COLOR,
+                hlColorRef.current,
+              );
+              setTool("highlight");
+            },
+          );
           setPdf({ lib, eventBus, linkService, findController, viewer });
         } catch (err) {
           console.error("set up pdf viewer", err);
@@ -386,6 +485,15 @@ export function PdfHost({
       const doc = await task.promise;
       if (!live) return;
       setNotice(null);
+      docRef.current = doc;
+      setDirty(false);
+      setSaveError(null);
+      const storage = doc.annotationStorage as unknown as {
+        onSetModified: (() => void) | null;
+        onResetModified: (() => void) | null;
+      };
+      storage.onSetModified = () => setDirty(true);
+      storage.onResetModified = () => setDirty(false);
       viewer.setDocument(doc);
       linkService.setDocument(doc, null);
     })().catch((err: unknown) => {
@@ -404,6 +512,7 @@ export function PdfHost({
       eventBus.off("pagesinit", onPagesInit);
       eventBus.off("pagechanging", report);
       eventBus.off("scalechanging", onScale);
+      docRef.current = null;
       if (task) {
         viewer.setDocument(null);
         linkService.setDocument(null, null);
@@ -411,6 +520,132 @@ export function PdfHost({
       }
     };
   }, [pdf, path, missing, reloadSeq, readBytes]);
+
+  // SPIKE: the tool picks pdf.js's editor mode; colour and thickness are its
+  // defaults for new marks (and change a selected mark).
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const ui = uiRef.current;
+    if (!pdf || !viewer || !ui || !docRef.current) return;
+    const T = pdf.lib.AnnotationEditorType;
+    const mode =
+      tool === "highlight"
+        ? T.HIGHLIGHT
+        : tool === "draw"
+          ? T.INK
+          : tool === "text"
+            ? T.FREETEXT
+            : T.NONE;
+    try {
+      viewer.annotationEditorMode = { mode };
+    } catch (err) {
+      console.error("annotation mode", err);
+    }
+  }, [pdf, tool, uiSeq]);
+
+  // The colour and thickness are for the next mark. pdf.js gives them to the
+  // selected mark instead when there is one (the stroke just drawn), so
+  // nothing stays selected while they're sent.
+  useEffect(() => {
+    const ui = uiRef.current;
+    if (!pdf || !ui) return;
+    const P = pdf.lib.AnnotationEditorParamsType;
+    if (ui.hasSelection) ui.unselectAll();
+    if (tool === "highlight") ui.updateParams(P.HIGHLIGHT_COLOR, hlColor);
+    if (tool === "draw") {
+      ui.updateParams(P.INK_COLOR, inkColor);
+      ui.updateParams(P.INK_THICKNESS, thickness);
+    }
+    if (tool === "text") ui.updateParams(P.FREETEXT_COLOR, textColor);
+  }, [pdf, tool, modeSeq, hlColor, inkColor, textColor, thickness]);
+
+  const saveMarks = async () => {
+    const doc = docRef.current;
+    if (!doc || !path || saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      // Commit a text box still being typed in.
+      uiRef.current?.commitOrRemove?.();
+      const bytes = await doc.saveDocument();
+      await writeFileBytes(path, bytes);
+      // The watcher sees the write and reloads the PDF, marks and all.
+      doc.annotationStorage.resetModified();
+    } catch (err) {
+      console.error("save pdf marks", err);
+      setSaveError(saveErrorText(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const saveRef = useRef(saveMarks);
+  useLayoutEffect(() => {
+    saveRef.current = saveMarks;
+  });
+
+  // SPIKE: Mod+S saves the marks before the app's Save (which refuses PDFs).
+  useEffect(() => {
+    if (!keys || !pdf) return;
+    const onKey = (e: KeyboardEvent) => {
+      const mac = platform === "mac";
+      const mod = mac ? e.metaKey : e.ctrlKey;
+      if (mod && !e.altKey && !e.shiftKey && e.code === "KeyS") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        void saveRef.current();
+        return;
+      }
+      if (typesText(e.target)) return;
+      const t = e.target;
+      if (!(
+        t === document.body ||
+        (t instanceof Node && hostRef.current?.contains(t))
+      )) {
+        return;
+      }
+      // Undo and redo in Select (the editing tools' own keys do it there).
+      if (
+        mod &&
+        !e.altKey &&
+        e.code === "KeyZ" &&
+        toolRef.current === "select"
+      ) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.shiftKey) uiRef.current?.redo();
+        else uiRef.current?.undo();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // Escape puts a tool down, once nothing is selected for pdf.js to drop.
+      if (
+        e.key === "Escape" &&
+        toolRef.current !== "select" &&
+        !uiRef.current?.hasSelection
+      ) {
+        setTool("select");
+        e.preventDefault();
+        return;
+      }
+      const next: Tool | null =
+        e.code === "KeyV"
+          ? "select"
+          : e.code === "KeyH"
+            ? "highlight"
+            : e.code === "KeyD"
+              ? "draw"
+              : e.code === "KeyT"
+                ? "text"
+                : null;
+      if (next) {
+        setTool(next);
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", onKey, { capture: true });
+  }, [keys, pdf]);
 
   // Nothing shown: the status bar shows nothing either.
   useEffect(() => {
@@ -605,7 +840,7 @@ export function PdfHost({
   const message = missing ? null : notice;
 
   return (
-    <div ref={hostRef} className="relative size-full bg-editor">
+    <div ref={hostRef} className="@container relative size-full bg-editor">
       {/* pdf.js requires an absolutely positioned scroll container. */}
       <div
         ref={containerRef}
@@ -619,6 +854,36 @@ export function PdfHost({
       >
         <div ref={innerRef} className="pdfViewer" />
       </div>
+      {pdf && !message && !missing && (
+        <AnnotateBar
+          tool={tool}
+          onTool={setTool}
+          color={
+            tool === "highlight"
+              ? hlColor
+              : tool === "draw"
+                ? inkColor
+                : textColor
+          }
+          onColor={(hex) =>
+            tool === "highlight"
+              ? setHlColor(hex)
+              : tool === "draw"
+                ? setInkColor(hex)
+                : setTextColor(hex)
+          }
+          thickness={thickness}
+          onThickness={setThickness}
+          dirty={dirty}
+          saving={saving}
+          saveError={saveError}
+          onSave={() => void saveMarks()}
+          onUndo={() => uiRef.current?.undo()}
+          onRedo={() => uiRef.current?.redo()}
+          mod={platform === "mac" ? "⌘" : "Ctrl"}
+          findOpen={find !== null}
+        />
+      )}
       {find && !message && !missing && (
         <PdfFindBar
           key={find.seq}

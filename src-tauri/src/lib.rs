@@ -258,6 +258,7 @@ pub fn run() {
             files::commands::file_pick_save,
             files::commands::grants_filter,
             files::commands::file_read_bytes,
+            files::commands::file_write_bytes,
             files::commands::open_default,
             files::commands::open_url,
             files::watch::file_watch,

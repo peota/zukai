@@ -151,7 +151,19 @@ const resize = () =>
 
 const lib = {
   AnnotationMode: { ENABLE: 1 },
-  AnnotationEditorType: { DISABLE: -1, NONE: 0 },
+  AnnotationEditorType: {
+    DISABLE: -1,
+    NONE: 0,
+    FREETEXT: 3,
+    HIGHLIGHT: 9,
+    INK: 15,
+  },
+  AnnotationEditorParamsType: {
+    FREETEXT_COLOR: 12,
+    INK_COLOR: 21,
+    INK_THICKNESS: 22,
+    HIGHLIGHT_COLOR: 31,
+  },
   GlobalWorkerOptions: { workerSrc: "" },
   getDocument: vi.fn(),
 };
@@ -176,6 +188,11 @@ const store = vi.hoisted(() => ({
   flush: vi.fn(),
 }));
 vi.mock("./positions", () => ({ pdfPositions: store }));
+
+const api = vi.hoisted(() => ({
+  writeFileBytes: vi.fn<(path: string, bytes: Uint8Array) => Promise<void>>(),
+}));
+vi.mock("../files/api", () => api);
 
 type Props = PdfHostProps;
 
@@ -205,8 +222,19 @@ function pdfTab(path = PATH): TabState {
 /** A Tab of its own: the find state is remembered per Tab id. */
 const tabWithId = (id: string): TabState => ({ ...pdfTab(), id });
 
+/** pdf.js's annotation storage: PdfHost hooks its modified callbacks. */
+const fakeStorage = () => ({
+  onSetModified: null as (() => void) | null,
+  onResetModified: null as (() => void) | null,
+  resetModified: vi.fn(),
+});
+
 const docTask = (pages: number) => ({
-  promise: Promise.resolve({ numPages: pages }),
+  promise: Promise.resolve({
+    numPages: pages,
+    annotationStorage: fakeStorage(),
+    saveDocument: vi.fn(() => Promise.resolve(new Uint8Array(4))),
+  }),
   destroy: vi.fn(() => Promise.resolve()),
 });
 
@@ -251,6 +279,8 @@ beforeEach(() => {
   store.get.mockResolvedValue(undefined);
   lib.getDocument.mockReset();
   lib.getDocument.mockImplementation(() => docTask(340));
+  api.writeFileBytes.mockReset();
+  api.writeFileBytes.mockResolvedValue(undefined);
 });
 
 async function setup(over: Partial<Props> = {}) {
@@ -347,13 +377,12 @@ describe("PdfHost", () => {
     expect(v.currentScaleValue).toBe("page-width");
   });
 
-  it("viewer_is_read_only", async () => {
+  it("viewer_starts_in_select_mode", async () => {
     await setup();
     await loadedViewer();
-    // No annotation editor: it would take drops and keys for as long as a
-    // PDF is open.
+    // The editors are on, but no tool is picked: the PDF reads as before.
     expect(FakeViewer.options).toMatchObject({
-      annotationEditorMode: -1,
+      annotationEditorMode: 0,
       textLayerMode: 1,
       annotationMode: 1,
     });
@@ -953,5 +982,195 @@ describe("PdfHost", () => {
     expect(
       await screen.findByText("Too large to show in Zukai."),
     ).toBeInTheDocument();
+  });
+
+  describe("mark up", () => {
+    /** pdf.js's editor manager, as the viewer hands it over. */
+    const fakeUi = () => ({
+      updateParams: vi.fn(),
+      undo: vi.fn(),
+      redo: vi.fn(),
+      commitOrRemove: vi.fn(),
+      unselectAll: vi.fn(),
+      hasSelection: false,
+    });
+
+    async function withUi() {
+      const out = await setup();
+      const v = await loadedViewer();
+      const ui = fakeUi();
+      act(() =>
+        v.eventBus.dispatch("annotationeditoruimanager", { uiManager: ui }),
+      );
+      const doc = v.pdfDocument as unknown as {
+        annotationStorage: ReturnType<typeof fakeStorage>;
+        saveDocument: ReturnType<typeof vi.fn>;
+      };
+      return { ...out, v, ui, doc };
+    }
+
+    const modeOf = (v: FakeViewer) =>
+      (v as unknown as { annotationEditorMode?: { mode: number } })
+        .annotationEditorMode?.mode;
+
+    it("tool_buttons_set_editor_mode", async () => {
+      const { v } = await withUi();
+      expect(modeOf(v)).toBe(0);
+      fireEvent.click(screen.getByRole("button", { name: "Draw" }));
+      expect(modeOf(v)).toBe(15);
+      expect(screen.getByRole("button", { name: "Draw" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Highlight" }));
+      expect(modeOf(v)).toBe(9);
+    });
+
+    it("tool_keys_and_escape", async () => {
+      const { v } = await withUi();
+      fireEvent.keyDown(document.body, { key: "t", code: "KeyT" });
+      expect(modeOf(v)).toBe(3);
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+      expect(modeOf(v)).toBe(0);
+    });
+
+    it("keys_ignored_in_text_fields", async () => {
+      const { v } = await withUi();
+      const input = document.createElement("input");
+      document.body.append(input);
+      fireEvent.keyDown(input, { key: "d", code: "KeyD" });
+      expect(modeOf(v)).toBe(0);
+      input.remove();
+    });
+
+    it("params_follow_mode_change", async () => {
+      const { v, ui } = await withUi();
+      fireEvent.click(screen.getByRole("button", { name: "Draw" }));
+      ui.updateParams.mockClear();
+      // pdf.js resets the editor's defaults as the mode opens: resend them.
+      act(() =>
+        v.eventBus.dispatch("annotationeditormodechanged", { mode: 15 }),
+      );
+      expect(ui.updateParams).toHaveBeenCalledWith(21, "#E5322D");
+      expect(ui.updateParams).toHaveBeenCalledWith(22, 3);
+    });
+
+    it("color_pick_drops_selection_first", async () => {
+      const { ui } = await withUi();
+      fireEvent.click(screen.getByRole("button", { name: "Draw" }));
+      ui.hasSelection = true;
+      ui.updateParams.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: /Draw style/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Blue" }));
+      expect(ui.unselectAll).toHaveBeenCalled();
+      expect(ui.updateParams).toHaveBeenCalledWith(21, "#1D5FD1");
+    });
+
+    it("selection_highlight_button_switches_to_highlight", async () => {
+      const { v, ui } = await withUi();
+      // Pick a highlight colour, then go back to Select.
+      fireEvent.click(screen.getByRole("button", { name: "Highlight" }));
+      fireEvent.click(screen.getByRole("button", { name: /Highlight style/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Green" }));
+      fireEvent.click(screen.getByRole("button", { name: "Select" }));
+      expect(modeOf(v)).toBe(0);
+      ui.updateParams.mockClear();
+      // pdf.js's floating Highlight button on a text selection asks for the
+      // mode, and makes the mark once it's on.
+      act(() =>
+        v.eventBus.dispatch("showannotationeditorui", { source: ui, mode: 9 }),
+      );
+      expect(ui.updateParams).toHaveBeenCalledWith(31, "#53FFBC");
+      expect(modeOf(v)).toBe(9);
+      expect(screen.getByRole("button", { name: "Highlight" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    });
+
+    it("selection_toolbar_press_keeps_selection", async () => {
+      const { v } = await withUi();
+      // pdf.js puts the selection's toolbar in the text layer, where a
+      // press would start a new selection before the click.
+      const layer = document.createElement("div");
+      layer.className = "textLayer";
+      layer.innerHTML =
+        '<div class="editToolbar"><button class="highlightButton"><span>Highlight</span></button></div><span>text</span>';
+      v.container.append(layer);
+      const onButton = fireEvent.mouseDown(layer.querySelector("button span")!);
+      const onText = fireEvent.mouseDown(layer.querySelector(":scope > span")!);
+      expect(onButton).toBe(false); // default prevented
+      expect(onText).toBe(true);
+      layer.remove();
+    });
+
+    it("save_shows_only_when_dirty", async () => {
+      const { doc } = await withUi();
+      expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();
+      act(() => doc.annotationStorage.onSetModified?.());
+      expect(screen.getByRole("button", { name: /^Save/ })).toBeInTheDocument();
+      act(() => doc.annotationStorage.onResetModified?.());
+      expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();
+    });
+
+    it("save_writes_the_pdf", async () => {
+      const { doc, ui } = await withUi();
+      act(() => doc.annotationStorage.onSetModified?.());
+      fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+      await waitFor(() =>
+        expect(doc.annotationStorage.resetModified).toHaveBeenCalled(),
+      );
+      expect(ui.commitOrRemove).toHaveBeenCalled();
+      expect(doc.saveDocument).toHaveBeenCalled();
+      expect(api.writeFileBytes).toHaveBeenCalledWith(
+        PATH,
+        expect.any(Uint8Array),
+      );
+    });
+
+    it("mod_s_saves", async () => {
+      const { doc } = await withUi();
+      act(() => doc.annotationStorage.onSetModified?.());
+      fireEvent.keyDown(document.body, {
+        key: "s",
+        code: "KeyS",
+        ctrlKey: true,
+        metaKey: true,
+      });
+      await waitFor(() => expect(api.writeFileBytes).toHaveBeenCalled());
+    });
+
+    it("save_failure_shown", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      api.writeFileBytes.mockRejectedValue({
+        kind: "not_granted",
+        message: "no",
+      });
+      const { doc } = await withUi();
+      act(() => doc.annotationStorage.onSetModified?.());
+      fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+      expect(await screen.findByText("Save failed")).toBeInTheDocument();
+      expect(doc.annotationStorage.resetModified).not.toHaveBeenCalled();
+      error.mockRestore();
+    });
+
+    it("undo_redo_in_select", async () => {
+      const { ui } = await withUi();
+      fireEvent.keyDown(document.body, {
+        key: "z",
+        code: "KeyZ",
+        ctrlKey: true,
+        metaKey: true,
+      });
+      expect(ui.undo).toHaveBeenCalled();
+      fireEvent.keyDown(document.body, {
+        key: "z",
+        code: "KeyZ",
+        ctrlKey: true,
+        metaKey: true,
+        shiftKey: true,
+      });
+      expect(ui.redo).toHaveBeenCalled();
+    });
   });
 });

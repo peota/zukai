@@ -240,6 +240,47 @@ pub async fn file_read_bytes(app: AppHandle, path: String) -> Result<Response, F
     .await
 }
 
+/// SPIKE: writes raw bytes to a granted File. The body is the bytes; the path
+/// comes URI-encoded in the `x-path` header.
+#[tauri::command]
+pub async fn file_write_bytes(
+    app: AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), FileError> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(FileError::Io(std::io::Error::other("expected raw bytes")));
+    };
+    let path = request
+        .headers()
+        .get("x-path")
+        .and_then(|v| v.to_str().ok())
+        .map(percent_decode)
+        .ok_or_else(|| FileError::Io(std::io::Error::other("missing path")))?;
+    let bytes = bytes.clone();
+    blocking(app, move |g| io::write_bytes(&g.check(&path)?, &bytes)).await
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        // Byte slices: a stray '%' before non-ASCII never splits a char.
+        let hex = b
+            .get(i + 1..i + 3)
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        if let (b'%', Some(v)) = (b[i], hex) {
+            out.push(v);
+            i += 3;
+            continue;
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn is_link(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
 }
@@ -554,5 +595,25 @@ mod tests {
         assert_eq!(v["kind"], "refused_exec");
         let v = serde_json::to_value(OpenOutcome::Opened).unwrap();
         assert_eq!(v["kind"], "opened");
+    }
+}
+
+#[cfg(test)]
+mod percent_decode_tests {
+    use super::percent_decode;
+
+    #[test]
+    fn decodes_encode_uri_component_output() {
+        assert_eq!(
+            percent_decode("C%3A%5Cdocs%5C%D7%A1%D7%A4%D7%A8%20book.pdf"),
+            r"C:\docs\ספר book.pdf"
+        );
+    }
+
+    #[test]
+    fn keeps_stray_percents() {
+        assert_eq!(percent_decode("100%"), "100%");
+        assert_eq!(percent_decode("a%zzb"), "a%zzb");
+        assert_eq!(percent_decode("%é"), "%é");
     }
 }
