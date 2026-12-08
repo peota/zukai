@@ -231,6 +231,13 @@ export function Sidebar(props: SidebarProps) {
   );
 }
 
+/**
+ * Under this width the Library heading drops New canvas and Collapse all
+ * (they move into its ⋯ menu), so ⋯ always stays inside the sidebar.
+ */
+const NARROW_SIDEBAR = 230;
+const NARROW_HIDDEN = "@max-[230px]:hidden";
+
 /** The dialog opened fresh from the menu. */
 const EMPTY_CLONE: CloneInitial = {
   url: "",
@@ -291,9 +298,20 @@ function SidebarPanel({
   }, [allRows, available]);
   const platform = platformProp ?? detectPlatform();
   const windows = platform === "windows";
+  // While searching, every list narrows to what matches: Recent and Pinned
+  // by title, Scratchpads by title and first line, the tree by file name.
+  const query = search.query.trim().toLowerCase();
+  const hits = (text: string | undefined) =>
+    !!text && text.toLowerCase().includes(query);
+  const shownRecent = query ? recent.filter((i) => hits(i.title)) : recent;
+  const shownPinned = query ? pinned.filter((i) => hits(i.title)) : pinned;
+  const shownScratchpads = query
+    ? scratchpads.filter((i) => hits(i.title) || hits(i.hint))
+    : scratchpads;
   const blockedReason = (e: Entry) => entryBlocked(e, windows);
   const treeRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
+  const asideRef = useRef<HTMLElement>(null);
   const [cursorState, setCursorState] = useState<Cursor | null>(null);
   // `rows` is the listing the edit started on (null: a created item, waiting
   // for the next listing); an item not in it gets one more listing to show.
@@ -526,8 +544,8 @@ function SidebarPanel({
   };
 
   const newItems = (parent: string): MenuItem[] => [
-    { label: "New folder", onSelect: () => void create(parent, "folder") },
     { label: "New file", onSelect: () => void create(parent, "file") },
+    { label: "New folder", onSelect: () => void create(parent, "folder") },
     { label: "New canvas", onSelect: () => void create(parent, "canvas") },
   ];
 
@@ -582,6 +600,7 @@ function SidebarPanel({
     return [
       { label: "New file", onSelect: () => void create(a.path, "file") },
       { label: "New folder", onSelect: () => void create(a.path, "folder") },
+      { label: "New canvas", onSelect: () => void create(a.path, "canvas") },
       {
         label: revealLabel(platform),
         separated: true,
@@ -692,10 +711,32 @@ function SidebarPanel({
     if (menu?.ignore) return setMenu(null);
     const b = moreRef.current?.getBoundingClientRect();
     const library = root !== null && available;
+    // A narrow sidebar has no room for every heading button: the ones it
+    // hides (New canvas, Collapse all) are here instead.
+    const shown = asideRef.current?.offsetWidth ?? 0; // 0: not laid out
+    const narrow = shown > 0 && shown < NARROW_SIDEBAR;
     const items: MenuItem[] = [
+      ...(narrow && library
+        ? [
+            {
+              label: "New canvas",
+              onSelect: () => void create(root, "canvas"),
+            },
+            {
+              label: "Collapse all",
+              hint: formatKeys(["Mod", "Shift", "C"], platform),
+              disabled: tree.expanded.size === 0,
+              onSelect: onCollapseAll,
+            },
+          ]
+        : []),
       ...(library
         ? [
-            { label: revealLabel(platform), onSelect: () => onReveal(root) },
+            {
+              label: revealLabel(platform),
+              separated: narrow,
+              onSelect: () => onReveal(root),
+            },
             terminalItem(root),
             { label: "Copy path", onSelect: () => onCopyPath(root) },
           ]
@@ -779,10 +820,17 @@ function SidebarPanel({
   const libraryEmpty =
     !available || (Array.isArray(rootList) && rootList.length === 0);
   let status: string | null = null;
+  const shownOther =
+    shownRecent.length + shownPinned.length + shownScratchpads.length;
   if (searching && !search.ready) status = "Searching…";
-  else if (searching && rows.length === 0) status = "No matches";
-  else if (!searching && Array.isArray(rootList) && rootList.length === 0) {
-    status = "Nothing here yet. Use + to add a note.";
+  else if (searching && rows.length === 0) {
+    // Say what was searched, so a miss isn't a mystery.
+    status =
+      shownOther > 0
+        ? "No file names match in the Library."
+        : `Nothing named "${search.query.trim()}". Search looks at file and Scratchpad names, not their text.`;
+  } else if (!searching && Array.isArray(rootList) && rootList.length === 0) {
+    status = "Nothing here yet. Use New file above to add a note.";
   }
 
   /** Where the cloned folder will appear: after the last added folder. */
@@ -823,6 +871,7 @@ function SidebarPanel({
       treeRef={treeRef}
       rows={rows}
       searching={searching}
+      query={query}
       isOpen={(p) => tree.expanded.has(p)}
       activePath={activePath}
       revealed={revealed}
@@ -866,6 +915,7 @@ function SidebarPanel({
 
   return (
     <aside
+      ref={asideRef}
       aria-label="Library sidebar"
       data-z-sidebar=""
       style={{ width }}
@@ -873,7 +923,7 @@ function SidebarPanel({
       // on macOS it also clears room for the traffic lights.
       data-tauri-drag-region=""
       className={
-        "group/side relative flex h-full shrink-0 flex-col border-r border-hairline bg-side px-2 text-ui-lg select-none " +
+        "group/side @container relative flex h-full shrink-0 flex-col border-r border-hairline bg-side px-2 text-ui-lg select-none " +
         (platform === "mac" ? "pt-11" : "pt-3")
       }
     >
@@ -890,17 +940,29 @@ function SidebarPanel({
           onKeyDown={onSearchKey}
           className="min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:hidden"
         />
+        {search.query !== "" && (
+          <button
+            type="button"
+            aria-label="Clear search"
+            title="Clear search (Esc)"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onSearch("")}
+            className="-mr-1.5 flex size-6 shrink-0 items-center justify-center rounded-[5px] text-faint hover:bg-row-hover hover:text-text"
+          >
+            <Icon name="close" size={14} />
+          </button>
+        )}
       </label>
 
       <TabList
         label="Recent"
-        items={recent}
+        items={shownRecent}
         activeId={activeId}
         onOpen={onRecentOpen}
       />
 
       <Pinned
-        items={pinned}
+        items={shownPinned}
         activeId={activeId}
         onOpen={onPinnedOpen}
         onContextMenu={showPinnedMenu}
@@ -926,7 +988,10 @@ function SidebarPanel({
                 aria-label={a.label}
                 title={a.label}
                 onClick={() => void create(root, a.what)}
-                className="flex size-6 items-center justify-center rounded-[5px] text-faint hover:bg-row-hover hover:text-text"
+                className={
+                  "flex size-6 shrink-0 items-center justify-center rounded-[5px] text-faint hover:bg-row-hover hover:text-text " +
+                  (a.what === "canvas" ? NARROW_HIDDEN : "")
+                }
               >
                 {a.icon}
               </button>
@@ -938,7 +1003,10 @@ function SidebarPanel({
               title={`Collapse all (${formatKeys(["Mod", "Shift", "C"], platform)})`}
               disabled={tree.expanded.size === 0}
               onClick={onCollapseAll}
-              className="flex size-6 items-center justify-center rounded-[5px] text-faint hover:bg-row-hover hover:text-text disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-faint"
+              className={
+                "flex size-6 shrink-0 items-center justify-center rounded-[5px] text-faint hover:bg-row-hover hover:text-text disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-faint " +
+                NARROW_HIDDEN
+              }
             >
               <CollapseAllIcon />
             </button>
@@ -950,7 +1018,7 @@ function SidebarPanel({
             title="Library actions"
             data-z-library-more=""
             onClick={toggleMoreMenu}
-            className="flex size-6 items-center justify-center rounded-[5px] text-faint hover:bg-row-hover hover:text-text"
+            className="flex size-6 shrink-0 items-center justify-center rounded-[5px] text-faint hover:bg-row-hover hover:text-text"
           >
             <MoreIcon />
           </button>
@@ -1000,7 +1068,8 @@ function SidebarPanel({
       )}
 
       <ScratchpadList
-        items={scratchpads}
+        items={shownScratchpads}
+        query={query}
         activeId={activeId}
         onActivate={onScratchpadActivate}
         onContextMenu={showScratchpadMenu}

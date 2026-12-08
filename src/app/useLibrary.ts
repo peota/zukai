@@ -297,8 +297,12 @@ function dropDirAt(p: DragPoint, rs: RootState | null): string | null {
 
 /** A Scratchpad's hint, unless its title already says enough. */
 function hintFor(t: TabState, hint = ""): string {
-  // A title the user chose stands alone; so does one the hint repeats.
-  return t.renamed || hint === t.title ? "" : hint;
+  // A title the user chose stands alone; so does one the hint repeats,
+  // whole or cut short ("curl -s localhost:8080/health …").
+  const stem = t.title.replace(/\s*…$/, "");
+  return t.renamed || hint === t.title || (stem && hint.startsWith(stem))
+    ? ""
+    : hint;
 }
 
 /**

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Kind } from "../model/kinds";
 import { visibleScratchpads } from "../model/scratchpads";
+import { Highlight } from "./Highlight";
 import { Icon } from "./icons";
 import { SectionHeading } from "./SectionHeading";
 import type { PointerHandlers } from "./useFolderDrag";
@@ -23,6 +24,8 @@ export interface ScratchpadListProps {
   /** The item a drag in progress carries: it dims, lifted out. */
   draggedId?: string | null;
   swallowClick(): boolean;
+  /** A search in progress: its match is marked in titles and first lines. */
+  query?: string;
 }
 
 /**
@@ -38,10 +41,12 @@ export function ScratchpadList({
   dragHandlers,
   draggedId = null,
   swallowClick,
+  query,
 }: ScratchpadListProps) {
   const [expanded, setExpanded] = useState(false);
   if (items.length === 0) return null;
-  const capped = visibleScratchpads(items, activeId);
+  // A search shows every match: no cap to look past.
+  const capped = query ? items : visibleScratchpads(items, activeId);
   const hidden = items.length - capped.length;
   const togglable = hidden > 0;
   const shown = expanded ? items : capped;
@@ -64,7 +69,7 @@ export function ScratchpadList({
       <ul
         aria-label="Scratchpads"
         className={
-          "flex min-h-0 flex-col gap-px overflow-y-auto " +
+          "flex min-h-0 flex-col gap-px overflow-y-auto [scrollbar-gutter:stable] " +
           (togglable ? "" : "pb-3")
         }
       >
@@ -115,7 +120,7 @@ ${item.hint}`
               }}
               {...dragHandlers(item.id)}
               className={
-                "flex h-8 shrink-0 cursor-default items-center gap-2 rounded-[6px] px-2 whitespace-nowrap text-muted outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--z-accent-soft)] " +
+                "flex h-8 shrink-0 cursor-default items-center gap-2 rounded-[6px] px-2 whitespace-nowrap text-muted outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--z-focus)] " +
                 (active ? "bg-row-sel text-text " : "hover:bg-row-hover ") +
                 (item.id === draggedId ? "opacity-40" : "")
               }
@@ -126,9 +131,11 @@ ${item.hint}`
                 className={active ? "text-accent" : "text-muted"}
               />
               <span className="min-w-0 flex-1 truncate">
-                {item.title}
+                <Highlight text={item.title} query={query} />
                 {item.hint && (
-                  <span className="ml-2 text-faint">{item.hint}</span>
+                  <span className="ml-2 text-faint">
+                    <Highlight text={item.hint} query={query} />
+                  </span>
                 )}
               </span>
             </li>
@@ -140,7 +147,7 @@ ${item.hint}`
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((x) => !x)}
-          className="mt-px mb-3 flex h-8 shrink-0 cursor-default items-center gap-2 rounded-[6px] px-2 text-left text-faint outline-none hover:bg-row-hover hover:text-muted focus-visible:shadow-[inset_0_0_0_1px_var(--z-accent-soft)]"
+          className="mt-px mb-3 flex h-8 shrink-0 cursor-default items-center gap-2 rounded-[6px] px-2 text-left text-faint outline-none hover:bg-row-hover hover:text-muted focus-visible:shadow-[inset_0_0_0_1px_var(--z-focus)]"
         >
           <span className="w-3.5 shrink-0" />
           <Icon

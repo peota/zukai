@@ -35,9 +35,21 @@ describe("pinnedItems", () => {
       },
     ];
     expect(pinnedItems(tabs, closed)).toEqual([
-      { id: "n", title: "note.md", icon: "markdown", open: true },
+      {
+        id: "n",
+        title: "note.md",
+        icon: "markdown",
+        open: true,
+        path: "C:/L/note.md",
+      },
       { id: "s", title: "Sketch", icon: "canvas", open: true },
-      { id: "d", title: "data.json", icon: "data", open: false },
+      {
+        id: "d",
+        title: "data.json",
+        icon: "data",
+        open: false,
+        path: "C:/L/data.json",
+      },
       { id: "t", title: "Todo", icon: "scratchpad", open: false },
     ]);
   });
@@ -57,8 +69,20 @@ describe("recentItems", () => {
     expect(
       recentItems(["scratch", "c", "p", "a2", "a", "gone"], tabs, closed, key),
     ).toEqual([
-      { id: "c", title: "c.json", icon: "data", open: false },
-      { id: "a2", title: "A.md", icon: "markdown", open: true },
+      {
+        id: "c",
+        title: "c.json",
+        icon: "data",
+        open: false,
+        path: "C:/L/c.json",
+      },
+      {
+        id: "a2",
+        title: "A.md",
+        icon: "markdown",
+        open: true,
+        path: "C:/L/A.md",
+      },
     ]);
   });
 
@@ -73,8 +97,20 @@ describe("recentItems", () => {
     expect(
       recentItems(["m", "c", "d", "a"], tabs, closed, key, new Set(["c"])),
     ).toEqual([
-      { id: "d", title: "d.md", icon: "markdown", open: false },
-      { id: "a", title: "a.md", icon: "markdown", open: true },
+      {
+        id: "d",
+        title: "d.md",
+        icon: "markdown",
+        open: false,
+        path: "C:/L/d.md",
+      },
+      {
+        id: "a",
+        title: "a.md",
+        icon: "markdown",
+        open: true,
+        path: "C:/L/a.md",
+      },
     ]);
   });
 
