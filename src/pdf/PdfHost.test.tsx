@@ -1088,6 +1088,22 @@ describe("PdfHost", () => {
       );
     });
 
+    it("selection_toolbar_press_keeps_selection", async () => {
+      const { v } = await withUi();
+      // pdf.js puts the selection's toolbar in the text layer, where a
+      // press would start a new selection before the click.
+      const layer = document.createElement("div");
+      layer.className = "textLayer";
+      layer.innerHTML =
+        '<div class="editToolbar"><button class="highlightButton"><span>Highlight</span></button></div><span>text</span>';
+      v.container.append(layer);
+      const onButton = fireEvent.mouseDown(layer.querySelector("button span")!);
+      const onText = fireEvent.mouseDown(layer.querySelector(":scope > span")!);
+      expect(onButton).toBe(false); // default prevented
+      expect(onText).toBe(true);
+      layer.remove();
+    });
+
     it("save_shows_only_when_dirty", async () => {
       const { doc } = await withUi();
       expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();

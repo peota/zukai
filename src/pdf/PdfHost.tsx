@@ -317,6 +317,22 @@ export function PdfHost({
             abortSignal: teardown.signal,
           };
           const viewer = new v.PDFViewer(options);
+          // The Highlight button on a text selection sits in the text layer,
+          // where Chromium's press starts a new selection: the click then
+          // finds none to mark. Keep the press from touching the selection.
+          container.addEventListener(
+            "mousedown",
+            (e) => {
+              const t = e.target;
+              if (
+                t instanceof Element &&
+                t.closest(".textLayer .editToolbar")
+              ) {
+                e.preventDefault();
+              }
+            },
+            { capture: true, signal: teardown.signal },
+          );
           linkService.setViewer(viewer);
           viewerRef.current = viewer;
           // Each document gets its own editor manager: put the tool back on

@@ -75,3 +75,13 @@
   height: 16px;
   border-left-color: var(--z-hairline);
 }
+
+/* pdf.js labels its toolbar buttons with a span its own viewer hides. */
+.zukai-pdf .editToolbar .visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
