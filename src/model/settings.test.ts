@@ -50,6 +50,7 @@ describe("parseSettings", () => {
       darkTheme: "midnight",
       accent: "violet",
       uiFontSize: 16,
+      uiScale: 1.1,
       wrapNewTabs: true,
       lineNumbers: false,
       autosaveFiles: true,
@@ -83,6 +84,7 @@ describe("parseSettings", () => {
       darkTheme: "graphite",
       accent: "blue",
       uiFontSize: 14,
+      uiScale: 1.1,
       wrapNewTabs: false,
       lineNumbers: false,
       autosaveFiles: false,
@@ -188,5 +190,16 @@ describe("terminal settings", () => {
     expect(clampTerminalSize(50, 120, 1000)).toBe(120);
     expect(clampTerminalSize(300.6, 120, 1000)).toBe(301);
     expect(clampTerminalSize(500, 120, 100)).toBe(120);
+  });
+});
+
+describe("Interface size", () => {
+  it("defaults to 110% and keeps a stored size to the nearest choice", () => {
+    expect(DEFAULT_SETTINGS.uiScale).toBe(1.1);
+    expect(parseSettings({}).uiScale).toBe(1.1);
+    expect(parseSettings({ uiScale: 1 }).uiScale).toBe(1);
+    expect(parseSettings({ uiScale: 1.2 }).uiScale).toBe(1.25);
+    expect(parseSettings({ uiScale: 9 }).uiScale).toBe(1.5);
+    expect(parseSettings({ uiScale: "big" }).uiScale).toBe(1.1);
   });
 });

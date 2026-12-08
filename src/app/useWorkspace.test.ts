@@ -511,6 +511,7 @@ describe("useWorkspace settings", () => {
       lightTheme: "paper",
       darkTheme: "graphite",
       uiFontSize: 14,
+      uiScale: 1.1,
       accent: "blue",
       wrapNewTabs: false,
       lineNumbers: true,

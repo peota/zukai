@@ -36,6 +36,11 @@ export interface Settings {
   accent: Accent;
   /** The base text size of the app's chrome (sidebar, tabs, menus, dialogs), in px. */
   uiFontSize: number;
+  /**
+   * The whole window's scale, as a browser's zoom: text, spacing and icons
+   * alike (1.25 is 125%). One of UI_SCALES.
+   */
+  uiScale: number;
   /** New and newly opened Tabs start with word wrap on (Alt+Z per Tab). */
   wrapNewTabs: boolean;
   /** The line-number gutter in the text editor. */
@@ -94,6 +99,18 @@ export function clampUiFontSize(px: number): number {
   return Math.min(MAX_UI_FONT_SIZE, Math.max(MIN_UI_FONT_SIZE, Math.round(px)));
 }
 
+/** The Interface size choices; 110% reads comfortably on a desktop screen. */
+export const UI_SCALES: readonly number[] = [0.9, 1, 1.1, 1.25, 1.5];
+export const DEFAULT_UI_SCALE = 1.1;
+
+/** The Interface size nearest `v` (a malformed one is the default). */
+export function clampUiScale(v: unknown): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) return DEFAULT_UI_SCALE;
+  return UI_SCALES.reduce((best, s) =>
+    Math.abs(s - v) < Math.abs(best - v) ? s : best,
+  );
+}
+
 export const SPLIT_MIN = 0.2;
 export const SPLIT_MAX = 0.8;
 
@@ -108,6 +125,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   darkTheme: "graphite",
   accent: "blue",
   uiFontSize: DEFAULT_UI_FONT_SIZE,
+  uiScale: DEFAULT_UI_SCALE,
   wrapNewTabs: false,
   lineNumbers: true,
   autosaveFiles: false,
@@ -155,6 +173,7 @@ export function parseSettings(v: unknown): Settings {
       typeof v.uiFontSize === "number" && Number.isFinite(v.uiFontSize)
         ? clampUiFontSize(v.uiFontSize)
         : d.uiFontSize,
+    uiScale: clampUiScale(v.uiScale),
     wrapNewTabs:
       typeof v.wrapNewTabs === "boolean" ? v.wrapNewTabs : d.wrapNewTabs,
     lineNumbers:

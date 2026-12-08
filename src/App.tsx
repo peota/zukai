@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { useWorkspace } from "./app/useWorkspace";
+import { applyUiScale } from "./app/uiScale";
 import { useTableInfo } from "./app/useTableInfo";
 import { isTerminalTarget, routeKey } from "./terminal/keys";
 import { defaultFolder, plusFolder } from "./terminal/defaultFolder";
@@ -415,6 +416,16 @@ export default function App() {
     root.palette = palette;
     root.accent = accent;
   }, [theme, palette, accent]);
+  // The Interface size, as it changes (the first is set before showing).
+  const uiScale = w.settings.uiScale;
+  const firstScale = useRef(true);
+  useEffect(() => {
+    if (firstScale.current) {
+      firstScale.current = false;
+      return;
+    }
+    void applyUiScale(uiScale);
+  }, [uiScale]);
   const uiFontSize = w.settings.uiFontSize;
   useEffect(() => {
     document.documentElement.style.setProperty(
