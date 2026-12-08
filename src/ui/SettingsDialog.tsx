@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { formatKeys, shortcutsFor } from "../app/shortcutList";
 import type { Platform } from "../app/shortcuts";
@@ -22,7 +22,9 @@ import type {
 } from "../model/settings";
 import { Info, Keyboard, Palette, PenLine, FolderOpen } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { BUTTON, Group, Row } from "./settingsRows";
+import { Group, ROW_BUTTON, Row, STEP_BUTTON } from "./settingsRows";
+import { radioArrowKey } from "./Radios";
+import { useColorScheme } from "./useColorScheme";
 import { CloseIcon, Icon } from "./icons";
 import type { MarkdownMode } from "../model/types";
 import type { Updater } from "../app/useUpdater";
@@ -82,14 +84,48 @@ export function SettingsDialog({
   initialSection = "appearance",
 }: SettingsDialogProps) {
   const [section, setSection] = useState<Section>(initialSection);
+  // Whether the section was reached with the arrow keys, so the keyboard
+  // stays in the section list (Keyboard shortcuts won't take it).
+  const [byKeys, setByKeys] = useState(false);
   const current = SECTIONS.find((x) => x.id === section)!;
+  const dialog = useRef<HTMLDivElement>(null);
 
-  // Keys stay in the dialog: no app shortcut runs behind it.
-  const onKeyDown = (e: KeyboardEvent) => {
+  // Focus never rests behind the dialog: whatever takes it out (a click on
+  // the scrim's app, a stray programmatic focus) hands it back.
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      const el = dialog.current;
+      if (el && e.target instanceof Node && !el.contains(e.target)) el.focus();
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, []);
+
+  // Keys stay in the dialog: no app shortcut runs behind it, and Tab wraps
+  // from the last control to the first (and back).
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     e.stopPropagation();
     if (e.key === "Escape") {
       e.preventDefault();
       onClose();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    const stops = [
+      ...e.currentTarget.querySelectorAll<HTMLElement>(
+        "button:not([disabled]), input:not([disabled])",
+      ),
+    ].filter((x) => x.tabIndex >= 0);
+    if (stops.length === 0) return;
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    const at = document.activeElement;
+    if (e.shiftKey && (at === first || at === e.currentTarget)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && at === last) {
+      e.preventDefault();
+      first.focus();
     }
   };
 
@@ -101,6 +137,7 @@ export function SettingsDialog({
     const n = SECTIONS.length;
     const next = SECTIONS[(i + (e.key === "ArrowDown" ? 1 : n - 1)) % n];
     setSection(next.id);
+    setByKeys(true);
     e.currentTarget
       .querySelector<HTMLElement>(`[data-section="${next.id}"]`)
       ?.focus();
@@ -121,15 +158,19 @@ export function SettingsDialog({
         tabIndex={-1}
         onKeyDown={onKeyDown}
         ref={(el) => {
+          dialog.current = el;
           // Into the dialog on open, unless something in it already has it.
           if (el && !el.contains(document.activeElement)) el.focus();
         }}
-        className="z-fade-in flex h-[min(680px,88vh)] w-[min(860px,calc(100vw-32px))] overflow-hidden rounded-[12px] bg-surface text-ui text-text shadow-float outline-none"
+        className="z-fade-in @container flex h-[min(680px,88vh)] w-[min(860px,calc(100vw-32px))] overflow-hidden rounded-[12px] bg-surface text-ui text-text shadow-float outline-none"
       >
-        <nav className="flex w-[216px] shrink-0 flex-col border-r border-hairline bg-side px-3 pt-5 pb-3">
-          <h2 className="m-0 mb-4 px-2.5 text-ui-lg font-semibold text-text">
+        <nav className="flex w-[216px] shrink-0 flex-col border-r border-hairline bg-side px-3 pt-5 pb-3 @max-[640px]:w-[60px] @max-[640px]:px-2">
+          <div
+            aria-hidden="true"
+            className="mb-4 px-2.5 text-ui-lg font-semibold text-text @max-[640px]:sr-only"
+          >
             Settings
-          </h2>
+          </div>
           <div
             role="tablist"
             aria-label="Settings sections"
@@ -143,7 +184,10 @@ export function SettingsDialog({
                 id={x.id}
                 icon={x.icon}
                 selected={section === x.id}
-                onSelect={() => setSection(x.id)}
+                onSelect={() => {
+                  setSection(x.id);
+                  setByKeys(false);
+                }}
                 dot={x.id === "about" && updater?.newVersion != null}
               >
                 {x.label}
@@ -152,7 +196,7 @@ export function SettingsDialog({
           </div>
         </nav>
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex h-16 shrink-0 items-center gap-3 pr-4 pl-8">
+          <div className="flex h-16 shrink-0 items-center gap-3 pr-4 pl-8 @max-[640px]:pl-5">
             <h2 className="m-0 flex-1 text-[calc(var(--z-ui-font)+4px)] font-semibold text-text">
               {current.label}
             </h2>
@@ -169,10 +213,10 @@ export function SettingsDialog({
           <div
             role="tabpanel"
             aria-label={current.label}
-            className="min-h-0 flex-1 overflow-y-auto px-8 pt-2 pb-8"
+            className="@container min-h-0 flex-1 overflow-y-auto px-8 pt-2 pb-8 @max-[640px]:px-5"
           >
             {section === "shortcuts" ? (
-              <Shortcuts platform={platform} />
+              <Shortcuts platform={platform} focusSearch={!byKeys} />
             ) : section === "about" ? (
               <About
                 updater={updater}
@@ -222,8 +266,9 @@ function SectionTab({
       aria-selected={selected}
       tabIndex={selected ? 0 : -1}
       onClick={onSelect}
+      title={typeof children === "string" ? children : undefined}
       className={
-        "flex h-9 items-center gap-2.5 rounded-[6px] px-2.5 text-left text-ui-lg outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--z-accent)] " +
+        "relative flex h-9 items-center gap-2.5 rounded-[6px] px-2.5 text-left text-ui-lg focus-visible:-outline-offset-2 @max-[640px]:justify-center @max-[640px]:px-0 " +
         (selected
           ? "bg-row-sel text-text"
           : "text-muted hover:bg-row-hover hover:text-text")
@@ -235,11 +280,11 @@ function SectionTab({
         aria-hidden="true"
         className={"shrink-0 " + (selected ? "text-accent" : "")}
       />
-      {children}
+      <span className="@max-[640px]:sr-only">{children}</span>
       {dot && (
         <span
           aria-label="Update available"
-          className="ml-auto size-2 shrink-0 rounded-full bg-accent"
+          className="ml-auto size-2 shrink-0 rounded-full bg-accent @max-[640px]:absolute @max-[640px]:top-1.5 @max-[640px]:right-1.5"
         />
       )}
     </button>
@@ -296,12 +341,13 @@ const DARK_THEME_OPTIONS: ThemeOption<DarkTheme>[] = [
   },
 ];
 
-const ACCENT_OPTIONS: { id: Accent; label: string; color: string }[] = [
-  { id: "blue", label: "Blue", color: "#3b74ee" },
-  { id: "violet", label: "Violet", color: "#8b5cf6" },
-  { id: "green", label: "Green", color: "#22a05a" },
-  { id: "orange", label: "Orange", color: "#e8762b" },
-  { id: "pink", label: "Pink", color: "#e5488f" },
+/** Each dot wears its accent's own token, so it matches the current ground. */
+const ACCENT_OPTIONS: { id: Accent; label: string }[] = [
+  { id: "blue", label: "Blue" },
+  { id: "violet", label: "Violet" },
+  { id: "green", label: "Green" },
+  { id: "orange", label: "Orange" },
+  { id: "pink", label: "Pink" },
 ];
 
 /** A segmented control: one of a few short choices. */
@@ -320,6 +366,7 @@ function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
+      onKeyDown={(e) => radioArrowKey(e, options, value, onChange)}
       className="flex gap-px rounded-[8px] bg-row-hover p-[3px]"
     >
       {options.map((o) => (
@@ -328,6 +375,7 @@ function Segmented<T extends string>({
           type="button"
           role="radio"
           aria-checked={value === o.id}
+          tabIndex={value === o.id ? 0 : -1}
           onClick={() => onChange(o.id)}
           className={
             "h-7 rounded-[6px] px-3.5 " +
@@ -356,19 +404,25 @@ function Swatches<T extends string>({
   onChange(v: T): void;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-3">
+    <div
+      role="radiogroup"
+      aria-label={label}
+      onKeyDown={(e) => radioArrowKey(e, options, value, onChange)}
+      className="flex flex-wrap gap-3"
+    >
       {options.map((o) => (
         <button
           key={o.id}
           type="button"
           role="radio"
           aria-checked={value === o.id}
+          tabIndex={value === o.id ? 0 : -1}
           onClick={() => onChange(o.id)}
           className="group flex w-[112px] flex-col items-start gap-2 rounded-[8px] text-ui text-muted outline-none hover:text-text aria-checked:text-text"
         >
           <span
             aria-hidden="true"
-            className="flex h-16 w-full overflow-hidden rounded-[8px] shadow-[0_0_0_1px_var(--z-hairline-strong)] group-aria-checked:shadow-[0_0_0_2px_var(--z-accent)] group-focus-visible:shadow-[0_0_0_2px_var(--z-accent-soft)]"
+            className="flex h-16 w-full overflow-hidden rounded-[8px] shadow-[0_0_0_1px_var(--z-hairline-strong)] group-hover:shadow-[0_0_0_1px_var(--z-faint)] group-focus-visible:outline-2 group-focus-visible:outline-offset-[3px] group-focus-visible:outline-[var(--z-focus)] group-aria-checked:shadow-[0_0_0_2px_var(--z-accent)]"
             style={{ background: o.chrome }}
           >
             <span className="w-6 shrink-0" />
@@ -419,7 +473,7 @@ function SizeStepper({
         aria-label={`${label} smaller`}
         disabled={value <= min}
         onClick={() => onChange(value - 1)}
-        className={BUTTON}
+        className={STEP_BUTTON}
       >
         <Icon name="minus" size={14} />
       </button>
@@ -445,7 +499,7 @@ function SizeStepper({
         aria-label={`${label} larger`}
         disabled={value >= max}
         onClick={() => onChange(value + 1)}
-        className={BUTTON}
+        className={STEP_BUTTON}
       >
         <Icon name="plus" size={14} />
       </button>
@@ -458,7 +512,8 @@ function SizeStepper({
           setTyped(null);
           onChange(defaultValue);
         }}
-        className={BUTTON}
+        // At the default there's nothing to reset: it keeps its place.
+        className={ROW_BUTTON + " disabled:invisible"}
       >
         Reset
       </button>
@@ -477,6 +532,8 @@ function Appearance({
   onSettings,
   onFontSize,
 }: SectionProps) {
+  // Which of the two chosen themes is on screen now (System follows the OS).
+  const scheme = useColorScheme(settings.theme);
   return (
     <>
       <Group title="Theme">
@@ -488,7 +545,11 @@ function Appearance({
             onChange={(theme) => onSettings({ theme })}
           />
         </Row>
-        <Row label="Light theme" stack>
+        <Row
+          label="Light theme"
+          hint={scheme === "light" ? "Showing now." : "Used in light mode."}
+          stack
+        >
           <Swatches
             label="Light theme"
             value={settings.lightTheme}
@@ -502,7 +563,11 @@ function Appearance({
             }
           />
         </Row>
-        <Row label="Dark theme" stack>
+        <Row
+          label="Dark theme"
+          hint={scheme === "dark" ? "Showing now." : "Used in dark mode."}
+          stack
+        >
           <Swatches
             label="Dark theme"
             value={settings.darkTheme}
@@ -517,7 +582,16 @@ function Appearance({
           />
         </Row>
         <Row label="Accent" hint="Selection, focus, links and checks.">
-          <div role="radiogroup" aria-label="Accent" className="flex gap-1.5">
+          <div
+            role="radiogroup"
+            aria-label="Accent"
+            onKeyDown={(e) =>
+              radioArrowKey(e, ACCENT_OPTIONS, settings.accent, (accent) =>
+                onSettings({ accent }),
+              )
+            }
+            className="flex gap-1.5"
+          >
             {ACCENT_OPTIONS.map((a) => (
               <button
                 key={a.id}
@@ -526,12 +600,13 @@ function Appearance({
                 aria-label={a.label}
                 title={a.label}
                 aria-checked={settings.accent === a.id}
+                tabIndex={settings.accent === a.id ? 0 : -1}
                 onClick={() => onSettings({ accent: a.id })}
-                className="flex size-8 items-center justify-center rounded-full border-2 border-transparent aria-checked:border-text"
+                className="flex size-8 items-center justify-center rounded-full border-2 border-transparent hover:border-hairline-strong aria-checked:border-text"
               >
                 <span
                   className="size-5 rounded-full"
-                  style={{ background: a.color }}
+                  style={{ background: `var(--z-accent-${a.id})` }}
                 />
               </button>
             ))}
@@ -555,7 +630,7 @@ function Appearance({
         </Row>
         <Row
           label="Interface font size"
-          hint="Sidebar, tabs, menus and dialogs."
+          hint="Text in the sidebar, tabs, menus and dialogs. Interface size scales it too."
         >
           <SizeStepper
             label="Interface font size"
@@ -744,13 +819,13 @@ const LINKS: { row: string; label: string; hint: string; url: string }[] = [
 
 function Feedback({ onOpenLink }: { onOpenLink(url: string): void }) {
   return (
-    <Group title="Feedback">
+    <Group title="Get in touch">
       {LINKS.map((l) => (
         <Row key={l.url} label={l.row} hint={l.hint}>
           <button
             type="button"
             onClick={() => onOpenLink(l.url)}
-            className={BUTTON}
+            className={ROW_BUTTON}
           >
             {l.label}
           </button>
@@ -773,7 +848,7 @@ function Updates({
     u.status === "installing";
   const hasUpdate = u.newVersion != null;
   return (
-    <Group title="Updates">
+    <Group title="Zukai">
       <Row label="Version">
         <span className="font-mono text-ui-lg text-muted">
           {u.currentVersion ?? "…"}
@@ -793,7 +868,7 @@ function Updates({
             {u.status === "error" ? "Try again" : "Install and restart"}
           </button>
         ) : hasUpdate ? (
-          <button type="button" onClick={onOpenReleases} className={BUTTON}>
+          <button type="button" onClick={onOpenReleases} className={ROW_BUTTON}>
             Open release page
           </button>
         ) : (
@@ -801,7 +876,7 @@ function Updates({
             type="button"
             disabled={working}
             onClick={() => void u.checkNow(true)}
-            className={BUTTON}
+            className={ROW_BUTTON}
           >
             Check for updates
           </button>
@@ -811,7 +886,14 @@ function Updates({
   );
 }
 
-function Shortcuts({ platform }: { platform: Platform }) {
+function Shortcuts({
+  platform,
+  focusSearch,
+}: {
+  platform: Platform;
+  /** Into the search on arrival, unless the section list has the keyboard. */
+  focusSearch: boolean;
+}) {
   const [query, setQuery] = useState("");
   const all = useMemo(
     () =>
@@ -832,18 +914,43 @@ function Shortcuts({ platform }: { platform: Platform }) {
   const groups = [...new Set(rows.map((r) => r.group))];
   return (
     <div className="flex flex-col gap-2">
-      <input
-        type="search"
-        autoFocus
-        aria-label="Search shortcuts"
-        placeholder="Search shortcuts"
-        spellCheck={false}
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        className="h-10 w-full rounded-[8px] border border-hairline bg-sunken px-3.5 text-ui-lg text-text outline-none placeholder:text-faint focus:border-accent [&::-webkit-search-cancel-button]:hidden"
-      />
+      <label className="flex h-10 w-full items-center gap-2.5 rounded-[8px] border border-hairline bg-sunken px-3.5 text-faint focus-within:border-accent">
+        <Icon name="search" size={16} />
+        <input
+          type="search"
+          autoFocus={focusSearch}
+          aria-label="Search shortcuts"
+          placeholder="Search shortcuts"
+          spellCheck={false}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            // Esc clears a search first; the next one closes Settings.
+            if (e.key === "Escape" && query !== "") {
+              e.preventDefault();
+              e.stopPropagation();
+              setQuery("");
+            }
+          }}
+          className="min-w-0 flex-1 bg-transparent text-ui-lg text-text outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:hidden"
+        />
+        {query !== "" && (
+          <button
+            type="button"
+            aria-label="Clear search"
+            title="Clear search (Esc)"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setQuery("")}
+            className="-mr-1.5 flex size-6 shrink-0 items-center justify-center rounded-[5px] text-faint hover:bg-row-hover hover:text-text"
+          >
+            <CloseIcon size={14} />
+          </button>
+        )}
+      </label>
       {rows.length === 0 ? (
-        <p className="m-0 py-2 text-faint">No shortcut matches</p>
+        <p className="m-0 py-2 text-muted">
+          No shortcut matches “{query.trim()}”.
+        </p>
       ) : (
         <table className="w-full border-collapse">
           {groups.map((g) => (
@@ -852,9 +959,9 @@ function Shortcuts({ platform }: { platform: Platform }) {
                 <th
                   colSpan={2}
                   scope="colgroup"
-                  className="pt-7 pb-2 text-left text-ui-xs font-semibold tracking-[0.06em] text-faint"
+                  className="pt-7 pb-2 text-left text-ui-xs font-semibold tracking-[0.06em] text-faint uppercase"
                 >
-                  {g.toUpperCase()}
+                  {g}
                 </th>
               </tr>
               {rows

@@ -1,7 +1,16 @@
 import type { ReactNode } from "react";
 
-export const BUTTON =
-  "flex h-8 min-w-8 items-center justify-center rounded-[6px] px-2 text-muted hover:bg-row-hover hover:text-text disabled:pointer-events-none disabled:opacity-40";
+const BUTTON_BASE =
+  "flex h-8 items-center justify-center rounded-[6px] text-muted shadow-[inset_0_0_0_1px_var(--z-hairline-strong)] hover:bg-row-hover hover:text-text hover:shadow-none disabled:pointer-events-none disabled:opacity-40";
+
+/**
+ * A Settings action at a row's end (Check for updates, Send feedback,
+ * Reset): a hairline ring, so it reads as a control among values.
+ */
+export const ROW_BUTTON = BUTTON_BASE + " gap-1.5 px-3";
+
+/** A size stepper's − and +, square, in the same ring. */
+export const STEP_BUTTON = BUTTON_BASE + " w-8";
 
 /**
  * A titled group of Settings rows (Theme, Text size, ...). Rows inside are
@@ -16,8 +25,8 @@ export function Group({
 }) {
   return (
     <section className="flex flex-col [&+&]:mt-9">
-      <h3 className="m-0 mb-1 text-ui-xs font-semibold tracking-[0.06em] text-faint">
-        {title.toUpperCase()}
+      <h3 className="m-0 mb-1 text-ui-xs font-semibold tracking-[0.06em] text-faint uppercase">
+        {title}
       </h3>
       <div className="flex flex-col [&>*+*]:border-t [&>*+*]:border-hairline-strong">
         {children}
@@ -28,7 +37,8 @@ export function Group({
 
 /**
  * One Settings row: its label (and an optional hint under it) on the left,
- * the control on the right. `stack` puts a wide control under the label.
+ * the control on the right. `stack` puts a wide control under the label,
+ * as does a narrow panel (its `@container`) for every row.
  */
 export function Row({
   label,
@@ -63,9 +73,11 @@ export function Row({
     );
   }
   return (
-    <div className="flex min-h-14 items-center gap-6 py-3">
+    <div className="flex min-h-14 items-center gap-6 py-3 @max-[480px]:flex-col @max-[480px]:items-start @max-[480px]:gap-3">
       {text}
-      <div className="flex shrink-0 items-center gap-1.5">{children}</div>
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+        {children}
+      </div>
     </div>
   );
 }

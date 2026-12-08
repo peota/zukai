@@ -199,7 +199,85 @@ describe("SettingsDialog", () => {
     fireEvent.change(search, { target: { value: "ctrl+shift+t" } });
     expect(screen.getByRole("row", { name: /Reopen closed tab/ })).toBeTruthy();
     fireEvent.change(search, { target: { value: "zzz" } });
-    expect(screen.getByText("No shortcut matches")).toBeInTheDocument();
+    expect(screen.getByText(/No shortcut matches/)).toBeInTheDocument();
+    // Esc clears the search before it closes anything.
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(search).toHaveValue("");
+    fireEvent.change(search, { target: { value: "tab" } });
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(search).toHaveValue("");
+  });
+
+  it("closes on Esc from an empty shortcut search", () => {
+    const { props } = setup();
+    openSection("Keyboard shortcuts");
+    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
+    expect(props.onClose).toHaveBeenCalled();
+  });
+
+  it("each choice group is one Tab stop, and the arrows choose", () => {
+    const { props } = setup();
+    const system = screen.getByRole("radio", { name: "System" });
+    expect(system).toHaveAttribute("tabindex", "0");
+    expect(screen.getByRole("radio", { name: "Dark" })).toHaveAttribute(
+      "tabindex",
+      "-1",
+    );
+    fireEvent.keyDown(system, { key: "ArrowRight" });
+    expect(props.onSettings).toHaveBeenLastCalledWith({ theme: "light" });
+    fireEvent.keyDown(system, { key: "ArrowLeft" });
+    expect(props.onSettings).toHaveBeenLastCalledWith({ theme: "dark" });
+
+    const blue = screen.getByRole("radio", { name: "Blue" });
+    expect(blue).toHaveAttribute("tabindex", "0");
+    fireEvent.keyDown(blue, { key: "ArrowRight" });
+    expect(props.onSettings).toHaveBeenLastCalledWith({ accent: "violet" });
+
+    const paper = screen.getByRole("radio", { name: "Paper" });
+    expect(paper).toHaveAttribute("tabindex", "0");
+    fireEvent.keyDown(paper, { key: "ArrowRight" });
+    expect(props.onSettings).toHaveBeenLastCalledWith({
+      lightTheme: "solar-light",
+    });
+  });
+
+  it("Tab wraps inside the dialog", () => {
+    setup();
+    const dialog = screen.getByRole("dialog", { name: "Settings" });
+    const close = screen.getByRole("button", { name: "Close settings" });
+    const reset = screen.getByRole("button", {
+      name: "Reset editor font size",
+    });
+    // The last stop (the editor size's Reset, as 13px isn't the default).
+    reset.focus();
+    fireEvent.keyDown(reset, { key: "Tab" });
+    expect(document.activeElement).toBe(
+      screen.getByRole("tab", { name: "Appearance" }),
+    );
+    fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(reset);
+    expect(dialog.contains(close)).toBe(true);
+  });
+
+  it("hands focus back when something outside takes it", () => {
+    setup();
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    outside.focus();
+    expect(document.activeElement).toBe(
+      screen.getByRole("dialog", { name: "Settings" }),
+    );
+    outside.remove();
+  });
+
+  it("arrowing into Keyboard shortcuts leaves the keyboard in the list", () => {
+    setup({ initialSection: "files" });
+    const files = screen.getByRole("tab", { name: "Files" });
+    files.focus();
+    fireEvent.keyDown(files, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(
+      screen.getByRole("tab", { name: "Keyboard shortcuts" }),
+    );
   });
 
   it("has no AI tab", () => {

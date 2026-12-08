@@ -61,7 +61,7 @@
   --z-shadow-tab: 0 0 0 1px rgb(0 0 0 / 0.06), 0 1px 2px rgb(0 0 0 / 0.06);
 
   /* Accent (blue on light). */
-  --z-accent: #2563eb;
+  --z-accent: var(--z-accent-blue);
   --z-accent-fg: #ffffff;
 
   --z-ui-font: 14px;
@@ -108,7 +108,7 @@
   --z-hairline-strong: #3a3a40;
   --z-text: #e7e7ea;
   --z-muted: #a1a1aa;
-  --z-faint: #85858f;
+  --z-faint: #8f8f99;
   --z-row-hover: rgb(255 255 255 / 0.04);
   --z-row-sel: rgb(255 255 255 / 0.1);
   --z-active-line: rgb(255 255 255 / 0.025);
@@ -142,7 +142,7 @@
     0 12px 32px rgb(0 0 0 / 0.45);
   --z-shadow-tab: 0 0 0 1px rgb(255 255 255 / 0.05);
 
-  --z-accent: #5b8def;
+  --z-accent: var(--z-accent-blue);
   --z-accent-fg: #ffffff;
 
   color-scheme: dark;
@@ -159,7 +159,7 @@
   --z-hairline-strong: #2d384d;
   --z-text: #e1e6ef;
   --z-muted: #98a2b6;
-  --z-faint: #7f899d;
+  --z-faint: #818b9f;
   --z-bar-info-bg: #182030;
   --z-bar-info-fg: #98a2b6;
   --z-bar-btn-primary-bg: #e1e6ef;
@@ -178,7 +178,7 @@
   --z-hairline-strong: #423d35;
   --z-text: #ebe4d8;
   --z-muted: #ada392;
-  --z-faint: #938a7a;
+  --z-faint: #999080;
   --z-bar-info-bg: #27241f;
   --z-bar-info-fg: #ada392;
   --z-bar-btn-primary-bg: #ebe4d8;
@@ -186,33 +186,46 @@
   --z-syn-comment: #81786a;
 }
 
-/* Accents: one hue per choice, a light-ground and a dark-ground value. */
+/*
+ * Accents: one hue per choice, a light-ground and a dark-ground value. Each
+ * is named, so Settings' accent picker shows the very color it applies.
+ */
+:root {
+  --z-accent-blue: #2563eb;
+  --z-accent-violet: #7c3aed;
+  --z-accent-green: #15803d;
+  --z-accent-orange: #c2410c;
+  --z-accent-pink: #db2777;
+}
+:root[data-theme="dark"] {
+  --z-accent-blue: #5b8def;
+  --z-accent-violet: #a183f7;
+  --z-accent-green: #4cc47a;
+  --z-accent-orange: #f39a4c;
+  --z-accent-pink: #f27aae;
+}
 :root[data-accent="violet"] {
-  --z-accent: #7c3aed;
+  --z-accent: var(--z-accent-violet);
 }
 :root[data-accent="green"] {
-  --z-accent: #15803d;
+  --z-accent: var(--z-accent-green);
 }
 :root[data-accent="orange"] {
-  --z-accent: #c2410c;
+  --z-accent: var(--z-accent-orange);
 }
 :root[data-accent="pink"] {
-  --z-accent: #db2777;
+  --z-accent: var(--z-accent-pink);
 }
 :root[data-theme="dark"][data-accent="violet"] {
-  --z-accent: #a183f7;
   --z-accent-fg: #160b33;
 }
 :root[data-theme="dark"][data-accent="green"] {
-  --z-accent: #4cc47a;
   --z-accent-fg: #06210f;
 }
 :root[data-theme="dark"][data-accent="orange"] {
-  --z-accent: #f39a4c;
   --z-accent-fg: #2a1302;
 }
 :root[data-theme="dark"][data-accent="pink"] {
-  --z-accent: #f27aae;
   --z-accent-fg: #2e0818;
 }
 
