@@ -1,7 +1,8 @@
 /**
  * A row of chips, one of them chosen: the status bar's switches (Rich or
- * Markdown, Edit, Split or Preview) and a diff Tab's layout. Out of the Tab
- * order, like the rest of the bars that hold it.
+ * Markdown, Edit, Split or Preview) and a diff Tab's layout. One stop in the
+ * Tab order (the chosen chip); the arrow keys choose another. A click
+ * leaves the keyboard where it was.
  */
 export function Radios<T extends string>({
   label,
@@ -16,8 +17,25 @@ export function Radios<T extends string>({
   options: { id: T; label: string }[];
   onChange(v: T): void;
 }) {
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step =
+      e.key === "ArrowRight" || e.key === "ArrowDown"
+        ? 1
+        : e.key === "ArrowLeft" || e.key === "ArrowUp"
+          ? -1
+          : 0;
+    if (!step) return;
+    e.preventDefault();
+    const at = options.findIndex((o) => o.id === value);
+    const next = options[(at + step + options.length) % options.length];
+    onChange(next.id);
+    const buttons =
+      e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]');
+    buttons[options.indexOf(next)]?.focus();
+  };
   return (
     <div
+      onKeyDown={onKeyDown}
       role="radiogroup"
       aria-label={label}
       title={hint ? `${label} (${hint})` : label}
@@ -28,8 +46,9 @@ export function Radios<T extends string>({
           key={m.id}
           type="button"
           role="radio"
-          tabIndex={-1}
+          tabIndex={value === m.id ? 0 : -1}
           aria-checked={value === m.id}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => onChange(m.id)}
           className={
             "rounded-[5px] px-2.5 py-0.5 " +

@@ -28,6 +28,8 @@ export interface StatusBarProps {
   language: LanguageId;
   saveStatus: SaveStatus;
   onPickLanguage(): void;
+  /** The language picker is open: its chip shows it. */
+  languageOpen?: boolean;
   /** What a Scratchpad shows (it's always written this way). */
   platformLineEnding: "lf" | "crlf";
   /** Absent for a Scratchpad. */
@@ -134,8 +136,14 @@ export interface TableStatus {
   onHeader(on: boolean): void;
 }
 
+/**
+ * Everything in the bar sits on one 24px line: chips, static items and the
+ * switches' tracks. Every control is in the Tab order (a click still leaves
+ * the keyboard in the editor). Narrow bars drop their least needed items
+ * first (`HIDE_*`, by the bar's own width), and Git and Agent always stay.
+ */
 const PANEL_TOGGLE =
-  "flex shrink-0 items-center gap-1.5 rounded-[5px] px-2.5 py-1 ";
+  "flex h-6 shrink-0 items-center gap-1.5 rounded-[5px] px-2 ";
 const panelToggle = (open: boolean) =>
   PANEL_TOGGLE +
   (open ? "bg-row-sel text-text" : "hover:bg-row-hover hover:text-text");
@@ -157,7 +165,24 @@ export const LANGUAGE_LABELS: Record<LanguageId, string> = {
 };
 
 const CHIP =
-  "rounded-[5px] px-2.5 py-1 hover:bg-row-hover hover:text-text aria-expanded:bg-row-sel aria-expanded:text-text";
+  "flex h-6 shrink-0 items-center gap-1 rounded-[5px] px-2 hover:bg-row-hover hover:text-text aria-expanded:bg-row-sel aria-expanded:text-text";
+/** A static item: the chips' line and padding, so text keeps one rhythm. */
+const STATIC = "flex h-6 shrink-0 items-center px-2 tabular-nums";
+/** Under 860px: sizes and the second count go. */
+const HIDE_WIDE = "@max-[860px]:hidden";
+/** Under 720px: Git and Agent keep only their icons; long labels go. */
+const HIDE_MID = "@max-[720px]:hidden";
+/** Under 600px: what's left of the details goes. */
+const HIDE_NARROW = "@max-[600px]:hidden";
+/**
+ * The middle of the bar: right-aligned, and when even the narrow bar can't
+ * hold it, cut from its start (the least needed end), never over Git.
+ */
+const CLUSTER =
+  // The padding keeps focus rings inside the clip.
+  "ml-auto -mr-1 flex min-w-0 items-center justify-end gap-2 overflow-hidden py-1 pr-1 pl-1";
+/** A click leaves the keyboard where it was (the editor). */
+const keepFocus = (e: { preventDefault(): void }) => e.preventDefault();
 
 export function StatusBar({
   line,
@@ -165,6 +190,7 @@ export function StatusBar({
   language,
   saveStatus,
   onPickLanguage,
+  languageOpen = false,
   platformLineEnding,
   file,
   onEncodingMenu,
@@ -209,11 +235,11 @@ export function StatusBar({
   const scratchEnding = platformLineEnding === "crlf" ? "CRLF" : "LF";
 
   return (
-    <div className="flex h-8 shrink-0 select-none items-center gap-4 border-t border-hairline bg-chrome px-4 text-ui-sm text-muted">
+    <div className="@container flex h-8 shrink-0 select-none items-center gap-4 overflow-hidden whitespace-nowrap border-t border-hairline bg-chrome px-4 text-ui-sm text-muted">
       {onSettings && (
         <button
           type="button"
-          tabIndex={-1}
+          onMouseDown={keepFocus}
           aria-label={
             updateVersion
               ? `Settings, Zukai ${updateVersion} available`
@@ -236,12 +262,21 @@ export function StatusBar({
         </button>
       )}
       {kindLabel === undefined && !rich && !tableGrid ? (
-        <span>{file?.readonly ? "Read-only" : `Ln ${line}, Col ${col}`}</span>
+        <span className="shrink-0 tabular-nums">
+          {file?.readonly ? "Read-only" : `Ln ${line}, Col ${col}`}
+        </span>
       ) : (
-        file?.readonly && <span>Read-only</span>
+        // An image or a PDF is only ever viewed: no need to say so.
+        file?.readonly &&
+        !image &&
+        !pdf && <span className="shrink-0">Read-only</span>
       )}
       {saveStatus === "error" && (
-        <span role="status" className="text-danger">
+        <span
+          role="status"
+          title="The last write to disk failed"
+          className="shrink-0 text-danger"
+        >
           Not saved
         </span>
       )}
@@ -251,15 +286,21 @@ export function StatusBar({
         </span>
       )}
       {kindLabel !== undefined && image ? (
-        <div className="ml-auto flex items-center gap-4 px-2.5 py-1">
-          <span>{`${image.width} × ${image.height}`}</span>
-          <span>{image.format}</span>
-          <span>{fileSize(image.bytes)}</span>
+        <div className={CLUSTER}>
+          <span className={`${STATIC} ${HIDE_NARROW}`}>
+            {`${image.width} × ${image.height}`}
+          </span>
+          <span className={STATIC}>{image.format}</span>
+          <span className={`${STATIC} ${HIDE_WIDE}`}>
+            {fileSize(image.bytes)}
+          </span>
         </div>
       ) : kindLabel !== undefined && pdf ? (
-        <div className="ml-auto flex items-center gap-4 px-2.5 py-1">
-          <span>{kindLabel}</span>
-          <div className="flex items-center gap-0.5">
+        <div className={CLUSTER}>
+          <span className={`${STATIC} ${HIDE_MID} text-faint`}>
+            {kindLabel}
+          </span>
+          <div className="flex shrink-0 items-center gap-0.5">
             <StepButton
               label="Previous page"
               icon="chevronLeft"
@@ -278,7 +319,7 @@ export function StatusBar({
               onClick={() => onGoToPage?.(pdf.page + 1)}
             />
           </div>
-          <div className="flex items-center gap-0.5">
+          <div className="flex shrink-0 items-center gap-0.5">
             <StepButton
               label="Zoom out"
               icon="minus"
@@ -287,7 +328,7 @@ export function StatusBar({
             />
             <button
               type="button"
-              tabIndex={-1}
+              onMouseDown={keepFocus}
               data-menu-anchor="zoom"
               aria-label="Zoom"
               aria-haspopup="menu"
@@ -298,7 +339,7 @@ export function StatusBar({
                   ? closeZoom()
                   : setZoomAt(e.currentTarget.getBoundingClientRect())
               }
-              className="-my-1 min-w-[6ch] rounded-[5px] px-1.5 py-1 text-center tabular-nums hover:bg-row-hover hover:text-text aria-expanded:bg-row-sel aria-expanded:text-text"
+              className={`${CHIP} min-w-[6ch] justify-center tabular-nums`}
             >
               {`${Math.round(pdf.zoom * 100)}%`}
             </button>
@@ -309,31 +350,40 @@ export function StatusBar({
               onClick={() => onZoom?.("in")}
             />
           </div>
-          <span>{fileSize(pdf.bytes)}</span>
+          <span className={`${STATIC} ${HIDE_WIDE}`}>
+            {fileSize(pdf.bytes)}
+          </span>
           {onOpenDefault && (
             <button
               type="button"
-              tabIndex={-1}
+              onMouseDown={keepFocus}
               onClick={onOpenDefault}
-              className="-my-1 rounded-[5px] px-2 py-1 hover:bg-row-hover hover:text-text"
+              aria-label="Open with default app"
+              title="Open with default app"
+              className={CHIP}
             >
-              Open with default app
+              <Icon
+                name="externalLink"
+                size={13}
+                className="text-faint @min-[721px]:hidden"
+              />
+              <span className={HIDE_MID}>Open with default app</span>
             </button>
           )}
         </div>
       ) : kindLabel !== undefined ? (
-        <span className="ml-auto px-2.5 py-1">{kindLabel}</span>
+        <span className={`${STATIC} ml-auto text-faint`}>{kindLabel}</span>
       ) : table ? (
         // The View switch comes after everything that differs between the
         // Views or changes with the Filter, so it never moves sideways.
-        <div className="ml-auto flex items-center gap-2">
-          <span className="pr-0.5 text-faint">Table</span>
+        <div className={CLUSTER}>
+          <span className={`${STATIC} ${HIDE_MID} text-faint`}>Table</span>
           {table.info && (
             <>
-              <span className="px-2.5 py-1 tabular-nums">
+              <span className={`${STATIC} ${HIDE_NARROW}`}>
                 {rowCount(table.info.rows, table.info.shown)}
               </span>
-              <span className="px-2.5 py-1 tabular-nums">
+              <span className={`${STATIC} ${HIDE_WIDE}`}>
                 {count(table.info.cols, "column")}
               </span>
             </>
@@ -341,34 +391,28 @@ export function StatusBar({
           {(tableGrid || table.delimiter) && (
             <Chip
               anchor="delimiter"
-              focusable
+              label="Delimiter"
               title={
                 table.delimiterSet
-                  ? "Set by you"
-                  : "Guessed from the file — click to change"
+                  ? "Delimiter: set by you"
+                  : "Delimiter: guessed from the file, click to change"
               }
               expanded={delimiterAt !== null}
               onClick={(r) =>
                 delimiterAt ? closeDelimiter() : setDelimiterAt(r)
               }
             >
-              <span className="flex items-center gap-1">
-                {table.delimiter
-                  ? DELIMITER_NAMES[table.delimiter]
-                  : "Delimiter"}
-                <Icon name="chevronDown" size={12} className="text-faint" />
-              </span>
+              {table.delimiter ? DELIMITER_NAMES[table.delimiter] : "Delimiter"}
             </Chip>
           )}
           {/* Header row changes only the grid: none in raw text. */}
           {tableGrid && (
             <button
               type="button"
-              tabIndex={0}
               aria-pressed={table.header}
-              onMouseDown={(e) => e.preventDefault()}
+              onMouseDown={keepFocus}
               onClick={() => table.onHeader(!table.header)}
-              className={CHIP + " flex items-center gap-1"}
+              className={CHIP}
             >
               Header row
               {table.header && (
@@ -376,10 +420,7 @@ export function StatusBar({
               )}
             </button>
           )}
-          <span
-            aria-hidden="true"
-            className="mx-1 h-4 w-px bg-hairline-strong"
-          />
+          <Sep />
           <ViewSwitch
             mode={table.view}
             onChange={table.onView}
@@ -387,31 +428,25 @@ export function StatusBar({
           />
           {file && (
             <>
-              <Chip
-                anchor="encoding"
-                expanded={openMenu === "encoding"}
-                onClick={onEncodingMenu}
-              >
-                {encodingLabel(file.format)}
-              </Chip>
-              <Chip
-                anchor="lineEnding"
-                expanded={openMenu === "lineEnding"}
-                onClick={onLineEndingMenu}
-              >
-                {lineEndingLabel(file.format)}
-              </Chip>
+              <Sep />
+              <FormatChips
+                format={file.format}
+                openMenu={openMenu}
+                onEncodingMenu={onEncodingMenu}
+                onLineEndingMenu={onLineEndingMenu}
+              />
             </>
           )}
         </div>
       ) : (
-        <div className="ml-auto flex items-center gap-2">
+        <div className={CLUSTER}>
           {markdownMode && <ModeSwitch {...markdownMode} />}
+          {markdownMode && preview && !rich && <Sep />}
           {preview && !rich && <PreviewSwitch {...preview} />}
           {preview?.onOpenInBrowser && !rich && (
             <button
               type="button"
-              tabIndex={-1}
+              onMouseDown={keepFocus}
               aria-label="Open in browser"
               title="Open in browser"
               onClick={preview.onOpenInBrowser}
@@ -420,71 +455,68 @@ export function StatusBar({
               <Icon name="externalLink" size={14} />
             </button>
           )}
-          {(markdownMode || preview) && (
-            <span
-              aria-hidden="true"
-              className="mx-1 h-4 w-px bg-hairline-strong"
-            />
-          )}
+          {(markdownMode || preview) && <Sep />}
           {showFormat && (
             <Chip
               anchor="format"
+              label="Format"
+              chevron={false}
               expanded={formatAt !== null}
               onClick={(r) => (formatAt ? closeFormat() : setFormatAt(r))}
             >
-              <span className="flex items-center gap-1.5">
-                <Icon name="data" size={13} />
-                Format
-              </span>
+              <Icon name="data" size={13} className="text-faint" />
+              Format
             </Chip>
           )}
-          <button
-            type="button"
-            tabIndex={-1}
-            data-language-button
-            onClick={onPickLanguage}
-            className={CHIP}
-          >
-            {LANGUAGE_LABELS[language]}
-          </button>
+          {/* The Rich editor is Markdown by its nature: no Language there. */}
+          {!rich && (
+            <button
+              type="button"
+              data-language-button
+              onMouseDown={keepFocus}
+              aria-label={`Language: ${LANGUAGE_LABELS[language]}`}
+              aria-haspopup="dialog"
+              aria-expanded={languageOpen}
+              title="Language"
+              onClick={onPickLanguage}
+              className={CHIP}
+            >
+              {LANGUAGE_LABELS[language]}
+              <Chevron />
+            </button>
+          )}
           {file ? (
-            <>
-              <Chip
-                anchor="encoding"
-                expanded={openMenu === "encoding"}
-                onClick={onEncodingMenu}
-              >
-                {encodingLabel(file.format)}
-              </Chip>
-              <Chip
-                anchor="lineEnding"
-                expanded={openMenu === "lineEnding"}
-                onClick={onLineEndingMenu}
-              >
-                {lineEndingLabel(file.format)}
-              </Chip>
-            </>
+            <FormatChips
+              format={file.format}
+              openMenu={openMenu}
+              onEncodingMenu={onEncodingMenu}
+              onLineEndingMenu={onLineEndingMenu}
+            />
           ) : (
-            <>
-              <span className="px-2.5 py-1">UTF-8</span>
-              <span className="px-2.5 py-1">{scratchEnding}</span>
-            </>
+            <span
+              className={STATIC}
+              title={`A Scratchpad is saved as UTF-8 with ${scratchEnding} line endings`}
+            >
+              {`UTF-8 · ${scratchEnding}`}
+            </span>
           )}
         </div>
       )}
       {(git || agent) && (
         <>
-          <span
-            aria-hidden="true"
-            className="h-4 w-px shrink-0 bg-hairline-strong"
-          />
+          <Sep />
           {/* Git (its panel docks above it) and the agent menu. */}
           <div className="-mr-1 flex min-w-0 shrink-0 items-center gap-1">
             {git && (
               <button
                 type="button"
-                tabIndex={-1}
+                onMouseDown={keepFocus}
                 data-git-chip
+                aria-label={
+                  "Git" +
+                  (git.branch ? `: ${git.branch}` : "") +
+                  (git.state !== "none" ? `, ${git.state}` : "")
+                }
                 aria-pressed={git.open}
                 title={
                   (git.branch ? `${git.branch}: Git` : "Git") +
@@ -498,17 +530,20 @@ export function StatusBar({
                   size={13}
                   className={git.open ? "text-accent" : "text-faint"}
                 />
-                <span className="max-w-[16ch] truncate">
+                <span className={`max-w-[16ch] truncate ${HIDE_MID}`}>
                   {git.branch ?? "Git"}
                 </span>
-                {git.state !== "none" && <span>{git.state}</span>}
+                {git.state !== "none" && (
+                  <span className={HIDE_MID}>{git.state}</span>
+                )}
                 {git.dirty && <DirtyDot />}
               </button>
             )}
             {agent && (
               <button
                 type="button"
-                tabIndex={-1}
+                onMouseDown={keepFocus}
+                aria-label="Agent"
                 data-z-agent-menu="status"
                 aria-haspopup="menu"
                 aria-expanded={agent.open}
@@ -523,7 +558,7 @@ export function StatusBar({
                   size={14}
                   className={agent.open ? "text-accent" : "text-faint"}
                 />
-                Agent
+                <span className={HIDE_MID}>Agent</span>
               </button>
             )}
           </div>
@@ -636,12 +671,12 @@ function StepButton({
   return (
     <button
       type="button"
-      tabIndex={-1}
+      onMouseDown={keepFocus}
       aria-label={label}
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="-my-1 flex size-6 shrink-0 items-center justify-center rounded-[5px] text-faint hover:bg-row-hover hover:text-text disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-faint"
+      className="flex size-6 shrink-0 items-center justify-center rounded-[5px] text-faint hover:bg-row-hover hover:text-text disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-faint"
     >
       <Icon name={icon} size={14} />
     </button>
@@ -671,13 +706,13 @@ function PageField({
     return (
       <button
         type="button"
-        tabIndex={-1}
+        onMouseDown={keepFocus}
         title="Go to page"
         onClick={() => {
           setDraft(String(pdf.page));
           setEditing(true);
         }}
-        className="-my-1 rounded-[5px] px-1.5 py-1 tabular-nums hover:bg-row-hover hover:text-text"
+        className={`${CHIP} tabular-nums`}
       >
         {`Page ${pdf.page} / ${pdf.pages}`}
       </button>
@@ -691,7 +726,7 @@ function PageField({
     }
   };
   return (
-    <span className="flex items-center gap-1.5 px-1.5">
+    <span className="flex h-6 shrink-0 items-center gap-1.5 px-2">
       Page
       <input
         type="number"
@@ -719,38 +754,93 @@ function PageField({
   );
 }
 
+/** A 16px strong hairline between the bar's groups. */
+function Sep() {
+  return (
+    <span aria-hidden="true" className="h-4 w-px shrink-0 bg-hairline-strong" />
+  );
+}
+
+/** The faint chevron of a chip that opens a menu or a picker. */
+function Chevron() {
+  return <Icon name="chevronDown" size={12} className="text-faint" />;
+}
+
+/** A File's encoding and line ending chips: each opens its menu above it. */
+function FormatChips({
+  format,
+  openMenu,
+  onEncodingMenu,
+  onLineEndingMenu,
+}: {
+  format: FileFormat;
+  openMenu: "encoding" | "lineEnding" | null;
+  onEncodingMenu(anchor: DOMRect): void;
+  onLineEndingMenu(anchor: DOMRect): void;
+}) {
+  return (
+    <>
+      <Chip
+        anchor="encoding"
+        label="Encoding"
+        title="Encoding: reopen or convert"
+        expanded={openMenu === "encoding"}
+        onClick={onEncodingMenu}
+      >
+        {encodingLabel(format)}
+      </Chip>
+      <Chip
+        anchor="lineEnding"
+        label="Line ending"
+        title="Line ending: convert"
+        expanded={openMenu === "lineEnding"}
+        onClick={onLineEndingMenu}
+      >
+        {lineEndingLabel(format)}
+      </Chip>
+    </>
+  );
+}
+
+/**
+ * A chip that opens a menu above it, named "`label`: value" for screen
+ * readers. In the Tab order; a mouse click leaves focus where it was.
+ */
 function Chip({
   anchor,
+  label,
   expanded,
   onClick,
-  focusable,
   title,
+  chevron = true,
   children,
 }: {
   anchor: string;
+  label: string;
   expanded: boolean;
   onClick(rect: DOMRect): void;
-  /**
-   * In the Tab order, for the keyboard; a mouse click still leaves focus
-   * where it was.
-   */
-  focusable?: boolean;
   title?: string;
+  chevron?: boolean;
   children: ReactNode;
 }) {
   return (
     <button
       type="button"
-      tabIndex={focusable ? 0 : -1}
-      onMouseDown={focusable ? (e) => e.preventDefault() : undefined}
-      title={title}
+      onMouseDown={keepFocus}
+      title={title ?? label}
       data-menu-anchor={anchor}
       aria-haspopup="menu"
       aria-expanded={expanded}
+      aria-label={
+        typeof children === "string" && children !== label
+          ? `${label}: ${children}`
+          : undefined
+      }
       onClick={(e) => onClick(e.currentTarget.getBoundingClientRect())}
       className={CHIP}
     >
       {children}
+      {chevron && <Chevron />}
     </button>
   );
 }

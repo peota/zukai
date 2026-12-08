@@ -1043,6 +1043,7 @@ export default function App() {
               : undefined
           }
           onPickLanguage={() => (picking ? closePicker() : setPicking(true))}
+          languageOpen={picking}
           platformLineEnding={PLATFORM_ENDING}
           file={
             active?.file
