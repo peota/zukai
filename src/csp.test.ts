@@ -28,8 +28,13 @@ describe.each(policies)("%s", (name, policy) => {
     expect(policy?.["frame-src"]).toBe("http://127.0.0.1:*");
   });
 
+  it("lets only images (a Markdown note's web images) come from the web", () => {
+    expect(policy?.["img-src"]).toBe("'self' blob: data: https: http:");
+  });
+
   it("names no network source", () => {
     for (const [directive, value] of Object.entries(policy ?? {})) {
+      if (directive === "img-src") continue;
       for (const source of value.split(/\s+/).filter(Boolean)) {
         const where = `${name} ${directive} ${source}`;
         expect(source, where).not.toMatch(/esm\.sh|unpkg|jsdelivr/i);

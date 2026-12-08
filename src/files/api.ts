@@ -172,3 +172,14 @@ export function pathKey(path: string, platform: Platform): string {
     ? path.toLowerCase()
     : path;
 }
+
+/**
+ * The bytes of an image a Markdown note shows: `src` as written in the note,
+ * relative to the note `base` (a granted File) or absolute. Only picture
+ * files are read.
+ */
+export const noteImageRead = (
+  base: string | null,
+  src: string,
+): Promise<ArrayBuffer> =>
+  invoke<ArrayBuffer>("note_image_read", { base, src });

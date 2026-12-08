@@ -17,6 +17,7 @@ import {
   codeBlockKeymap,
   commonmark,
   headingKeymap,
+  imageSchema,
   orderedListKeymap,
   paragraphKeymap,
   remarkPreserveEmptyLinePlugin,
@@ -30,6 +31,7 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified, type Processor } from "unified";
 import { directionPlugin } from "./direction";
+import { imgTag, parseImgTag } from "./imgTag";
 
 /** An mdast node, as far as this module looks at one. */
 type MdNode = {
@@ -69,6 +71,32 @@ function rawHtmlBlocks(node: MdNode): void {
 }
 
 /**
+ * A lone `<img>` with a width (a resized image, see `imgTag`) becomes an
+ * image node; at block level, in a paragraph of its own.
+ */
+function imgTagsAsImages(node: MdNode): void {
+  if (!node.children) return;
+  node.children = node.children.map((child) => {
+    const img = child.type === "html" ? parseImgTag(child.value ?? "") : null;
+    if (!img) {
+      imgTagsAsImages(child);
+      return child;
+    }
+    const image: MdNode = {
+      type: "image",
+      url: img.src,
+      alt: img.alt,
+      title: img.title || null,
+      width: img.width,
+      position: child.position,
+    };
+    return FLOW_CONTAINERS.has(node.type)
+      ? { type: "paragraph", children: [image], position: child.position }
+      : image;
+  });
+}
+
+/**
  * A remark plugin that parses front matter into a `yaml` node and writes it
  * back as it was. With `{ rawHtml: true }` it also marks block HTML, so the
  * editor can keep it as a raw block (instead of Milkdown's inline HTML).
@@ -89,7 +117,10 @@ function remarkFrontMatter(
       ? match[0].replace(/[^\r\n]/g, " ") + doc.slice(match[0].length)
       : doc;
     const tree = parse(blanked, file) as unknown as MdNode;
-    if (options?.rawHtml) rawHtmlBlocks(tree);
+    if (options?.rawHtml) {
+      imgTagsAsImages(tree);
+      rawHtmlBlocks(tree);
+    }
     if (match) {
       const yaml: MdNode = { type: "yaml", value: match[1] ?? "" };
       tree.children = [yaml, ...(tree.children ?? [])];
@@ -158,6 +189,48 @@ const rawBlockSchema = $nodeSchema("zukai_raw", () => ({
 }));
 
 /**
+ * Images keep a width (`""` for their own size): a resized one is written as
+ * an `<img>` tag (see `imgTag`), any other as Markdown.
+ */
+const imageWidth: MilkdownPlugin = (ctx) => () => {
+  ctx.update(imageSchema.key, (prev) => (c) => {
+    const base = prev(c);
+    return {
+      ...base,
+      attrs: { ...base.attrs, width: { default: "", validate: "string" } },
+      parseMarkdown: {
+        match: base.parseMarkdown.match,
+        runner: (state, node, type) => {
+          state.addNode(type, {
+            src: node.url as string,
+            alt: (node.alt as string | null) ?? "",
+            title: (node.title as string | null) ?? "",
+            width: (node.width as string | undefined) ?? "",
+          });
+        },
+      },
+      toMarkdown: {
+        match: base.toMarkdown.match,
+        runner: (state, node) => {
+          const attrs = node.attrs as Record<string, string>;
+          if (!attrs.width) return base.toMarkdown.runner(state, node);
+          state.addNode(
+            "html",
+            undefined,
+            imgTag({
+              src: attrs.src,
+              alt: attrs.alt,
+              title: attrs.title,
+              width: attrs.width,
+            }),
+          );
+        },
+      },
+    };
+  });
+};
+
+/**
  * `-` for bullets and `---` for rules, as people mostly write them. Set as
  * the editor starts, before the init plugin reads the options.
  */
@@ -219,6 +292,7 @@ export function richPlugins(): MilkdownPlugin[] {
   return [
     stringifyOptions,
     noAltGrKeys,
+    imageWidth,
     frontMatterRemark,
     rawBlockSchema,
     commonmarkPlugins(),
@@ -261,6 +335,14 @@ function normalize(node: MdNode): unknown {
   for (const key of Object.keys(node).sort()) {
     const value = node[key];
     if (key === "position" || value === undefined) continue;
+    // A resized image's tag, however it's spelled, as the editor writes it.
+    if (key === "value" && node.type === "html") {
+      const img = parseImgTag(value as string);
+      if (img) {
+        out[key] = imgTag(img);
+        continue;
+      }
+    }
     out[key] = key === "children" ? (value as MdNode[]).map(normalize) : value;
   }
   return out;
