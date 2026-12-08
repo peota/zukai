@@ -45,6 +45,8 @@ export interface DiffPaneProps {
   /** Side by side (the default) or inline. */
   layout?: DiffLayout;
   onLayout?(layout: DiffLayout): void;
+  /** A new value focuses the pane's text (the app's "back to the editor"). */
+  focusSignal?: number;
 }
 
 /** What the pane shows. */
@@ -155,6 +157,7 @@ export function DiffPane({
   refreshKey,
   layout = "split",
   onLayout,
+  focusSignal,
 }: DiffPaneProps) {
   const { folder, path, oldPath, status } = target;
   const [shown, setShown] = useState<Shown>({ kind: "loading" });
@@ -235,6 +238,15 @@ export function DiffPane({
   const host = useRef<HTMLDivElement>(null);
   /** The shown editors: one inline, the last commit's and the disk's side by side. */
   const views = useRef<EditorView[]>([]);
+  // Back to the diff (a panel closed, say): its changed side, else the pane.
+  const seenFocus = useRef(focusSignal);
+  useEffect(() => {
+    if (focusSignal === undefined || focusSignal === seenFocus.current) return;
+    seenFocus.current = focusSignal;
+    const sides = pane.current?.querySelectorAll<HTMLElement>(".cm-content");
+    const side = sides?.[sides.length - 1];
+    (side ?? pane.current)?.focus({ preventScroll: true });
+  }, [focusSignal]);
   const fontSizeRef = useRef(fontSize);
   const scrollTop = useRef(0);
   const [sizeSlot] = useState(() => new Compartment());
@@ -321,7 +333,11 @@ export function DiffPane({
             : null;
 
   return (
-    <div ref={pane} className="flex size-full flex-col">
+    <div
+      ref={pane}
+      tabIndex={-1}
+      className="flex size-full flex-col outline-none"
+    >
       <div className="flex h-9 shrink-0 select-none items-center gap-3 border-b border-hairline px-4 text-ui text-muted">
         <span className="min-w-0 flex-1 truncate" title={path}>
           {path}

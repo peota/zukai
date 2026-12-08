@@ -6,7 +6,7 @@ import { Icon, MoreIcon } from "../icons";
 import { Menu } from "../Menu";
 import { BranchMenu } from "./BranchMenu";
 import { ChangesList } from "./ChangesList";
-import { CommitBox } from "./CommitBox";
+import { CommitBox, keyStaysInField } from "./CommitBox";
 import { FolderPicker, type GitFolder } from "./FolderPicker";
 import { GitErrorBox } from "./GitErrorBox";
 import { GitButton, syncRules } from "./syncButtons";
@@ -44,6 +44,12 @@ export interface GitViewProps {
   onAddFromGit(): void;
   /** A clone is running: one at a time, so Add folder from git… is off. */
   cloning?: boolean;
+  /** Esc in the commit message: back to the editor. */
+  onFocusEditor?(): void;
+  /** Opens a terminal in the folder (to finish a paused rebase or merge). */
+  onOpenTerminal?(folder: string): void;
+  /** The open diff Tab's subject, marked in the changes list. */
+  activeDiff?: DiffTarget | null;
   /** The branch button's menu; `BranchMenu` unless a test swaps it. */
   renderBranchMenu?(slot: BranchMenuSlot): ReactNode;
 }
@@ -80,6 +86,9 @@ export function GitView({
   onCopyPath,
   onAddFromGit,
   cloning = false,
+  onFocusEditor,
+  onOpenTerminal,
+  activeDiff = null,
   renderBranchMenu = ({ folder, anchor, close }) => (
     <BranchMenu
       folder={folder}
@@ -175,6 +184,18 @@ export function GitView({
           status={status}
           renderBranchMenu={renderBranchMenu}
         />
+        {status.state !== "none" && (
+          <PausedNote
+            state={status.state}
+            conflicts={
+              git.changes(folder)?.filter((c) => c.status === "conflicted")
+                .length ?? 0
+            }
+            onOpenTerminal={
+              onOpenTerminal ? () => onOpenTerminal(folder) : undefined
+            }
+          />
+        )}
         {error && <GitErrorBox error={error} onDismiss={dismiss} />}
         <div className="mx-1 mt-1 h-px shrink-0 bg-hairline" />
         <CommitBox
@@ -184,10 +205,12 @@ export function GitView({
           status={status}
           unsaved={unsavedUnder(folder)}
           onSaveAll={onSaveAll}
+          onFocusEditor={onFocusEditor}
         />
         <ChangesList
           folder={folder}
           changes={git.changes(folder)}
+          active={activeDiff?.folder === folder ? activeDiff.path : null}
           onOpenDiff={onOpenDiff}
           onOpenFile={onOpenFile}
           onCopyPath={onCopyPath}
@@ -227,6 +250,10 @@ export function GitView({
         </button>
       </div>
       {body}
+      <Announce
+        done={git.justDone(folder)}
+        origin={status?.kind === "repo" && status.origin}
+      />
       {more && (
         <Menu
           label="Git"
@@ -314,13 +341,8 @@ function BranchRow({
         <span className="shrink-0 text-ui-sm text-muted">{status.state}</span>
       )}
       <div className="ml-auto flex shrink-0 items-center gap-1">
-        {/* Mid-rebase the counts aren't the branch's: they make room. */}
-        {!inProgress && status.behind > 0 && (
-          <Count icon="arrowDown" n={status.behind} label="behind" />
-        )}
-        {!inProgress && status.ahead > 0 && (
-          <Count icon="arrowUp" n={status.ahead} label="ahead" />
-        )}
+        {/* Each count rides in its button: commits to pull, to push.
+            Mid-rebase they aren't the branch's, so they go. */}
         <GitButton
           label="Pull"
           icon="gitPull"
@@ -328,6 +350,7 @@ function BranchRow({
           running={running}
           justDone={justDone}
           rule={rules.pull}
+          count={inProgress ? 0 : status.behind}
           onClick={() => void git.pull(folder)}
         />
         <GitButton
@@ -337,6 +360,7 @@ function BranchRow({
           running={running}
           justDone={justDone}
           rule={rules.push}
+          count={inProgress ? 0 : status.ahead}
           onClick={() => void git.push(folder)}
         />
       </div>
@@ -345,24 +369,72 @@ function BranchRow({
   );
 }
 
-function Count({
-  icon,
-  n,
-  label,
+/**
+ * Under the branch while a rebase or merge waits: what stopped it and how to
+ * go on, since the panel can't finish it itself.
+ */
+function PausedNote({
+  state,
+  conflicts,
+  onOpenTerminal,
 }: {
-  icon: "arrowDown" | "arrowUp";
-  n: number;
-  label: string;
+  state: RepoStatus["state"];
+  conflicts: number;
+  onOpenTerminal?(): void;
 }) {
+  const what = state === "merging" ? "Merge" : "Rebase";
+  const cmd = state === "merging" ? "git merge" : "git rebase";
+  const files =
+    conflicts === 0
+      ? ""
+      : conflicts === 1
+        ? ": 1 conflict"
+        : `: ${conflicts} conflicts`;
   return (
-    <span
-      role="img"
-      aria-label={`${n} ${label}`}
-      title={`${n} ${n === 1 ? "commit" : "commits"} ${label}`}
-      className="flex shrink-0 items-center text-ui-sm text-faint tabular-nums"
-    >
-      <Icon name={icon} size={13} />
-      <span aria-hidden="true">{n}</span>
+    <div className="mx-1 mt-1 mb-1 px-1 text-ui-sm leading-snug text-muted">
+      <p className="m-0">
+        {what} paused{files}. Resolve {conflicts === 1 ? "it" : "them"}, then
+        run{" "}
+        <code className="font-mono text-[0.92em] whitespace-nowrap">
+          {cmd} --continue
+        </code>{" "}
+        (or <code className="font-mono text-[0.92em]">--abort</code>).
+      </p>
+      {onOpenTerminal && (
+        <button
+          type="button"
+          onClick={onOpenTerminal}
+          className="mt-1.5 flex h-6 items-center gap-1.5 rounded-[5px] px-1.5 -ml-1.5 text-text hover:bg-row-hover"
+        >
+          <Icon name="shell" size={14} className="text-faint" />
+          Open terminal here
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Says, for a screen reader, what an op just did. */
+function Announce({
+  done,
+  origin,
+}: {
+  done: ReturnType<GitSyncApi["justDone"]>;
+  origin: boolean;
+}) {
+  const text =
+    done === "pull"
+      ? "Pulled"
+      : done === "push"
+        ? "Pushed"
+        : done === "commit"
+          ? origin
+            ? "Committed and synced"
+            : "Committed"
+          : "";
+  return (
+    <span role="status" className="sr-only">
+      {text}
     </span>
   );
 }
@@ -395,7 +467,7 @@ function SetupForm({
         placeholder="git@github.com:you/notes.git"
         onChange={(e) => setUrl(e.target.value)}
         onKeyDown={(e) => {
-          e.stopPropagation(); // keep app shortcuts out of the field
+          if (keyStaysInField(e)) e.stopPropagation();
           if (e.key === "Enter") {
             e.preventDefault();
             submit();

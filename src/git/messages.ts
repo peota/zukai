@@ -3,7 +3,7 @@ import type { GitError } from "./api";
 function base(e: GitError): string {
   switch (e.kind) {
     case "rejected":
-      return "The remote has newer changes. Pull first, then push.";
+      return "The remote has newer changes. Commit yours, then sync.";
     case "conflict": {
       const n = e.conflicts ?? 0;
       const files = n === 1 ? "1 file conflicts" : `${n} files conflict`;
@@ -42,7 +42,13 @@ function base(e: GitError): string {
 }
 
 export function errorCopy(e: GitError): string {
-  return (e.committed ? "Committed. Push failed: " : "") + base(e);
+  // A commit that landed before the push (or its pull) stopped.
+  const lead = !e.committed
+    ? ""
+    : e.kind === "conflict"
+      ? "Committed. "
+      : "Committed. Push failed: ";
+  return lead + base(e);
 }
 
 /**

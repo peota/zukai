@@ -310,6 +310,7 @@ export function TabPane(p: TabPaneProps) {
             refreshKey={p.gitStatus(tab.diff.folder)}
             layout={p.diffLayout}
             onLayout={p.onDiffLayout}
+            focusSignal={focused ? p.focusSignal : undefined}
           />
         )}
         {tab.kind === "image" && tab.file && (

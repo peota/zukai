@@ -187,14 +187,39 @@ describe("GitView branch row", () => {
     expect(screen.getByRole("button", { name: /abc1234/ })).toBeTruthy();
   });
 
-  it("counts show only when non-zero", () => {
+  it("counts ride in their buttons, only when non-zero", () => {
     const { unmount } = setup(repo({ behind: 1, ahead: 2 }));
-    expect(screen.getByLabelText("1 behind").textContent).toBe("1");
-    expect(screen.getByLabelText("2 ahead").textContent).toBe("2");
+    const pullN = screen.getByRole("button", { name: "Pull (1 commit)" });
+    expect(pullN.textContent).toBe("1");
+    expect(
+      screen.getByRole("button", { name: "Push (2 commits)" }).textContent,
+    ).toBe("2");
     unmount();
     setup(repo({ behind: 0, ahead: 3 }));
-    expect(screen.queryByLabelText(/behind/)).toBeNull();
-    expect(screen.getByLabelText("3 ahead")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Pull" }).textContent).toBe("");
+    expect(
+      screen.getByRole("button", { name: "Push (3 commits)" }),
+    ).toBeTruthy();
+  });
+
+  it("Pull waits for a commit while there are changes", () => {
+    const { git } = setup(repo({ dirty: true }));
+    expect(dis(pull())).toBe(true);
+    expect(pull().title).toMatch(/^Commit first, then pull/);
+    fireEvent.click(pull());
+    expect(git.pull).not.toHaveBeenCalled();
+  });
+
+  it("a paused rebase says how to go on and offers a terminal", () => {
+    const onOpenTerminal = vi.fn();
+    setup(
+      repo({ state: "rebasing" }),
+      { onOpenTerminal },
+      { changesOf: { [LIB]: [{ path: "a.md", status: "conflicted" }] } },
+    );
+    expect(screen.getByText(/Rebase paused: 1 conflict/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open terminal here" }));
+    expect(onOpenTerminal).toHaveBeenCalledWith(LIB);
   });
 
   it("no origin: Pull and Push disabled with the remote tooltip", () => {

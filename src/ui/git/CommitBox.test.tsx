@@ -27,8 +27,9 @@ function setup(status: Partial<RepoStatus> = {}, unsaved = 0) {
 
 const field = () =>
   screen.getByLabelText("Commit message") as HTMLTextAreaElement;
-const button = (name: RegExp = /^Commit/) =>
+const button = (name: RegExp = /^(Commit|Push|Sync)/) =>
   screen.getByRole("button", { name }) as HTMLButtonElement;
+const off = (b: HTMLElement) => b.getAttribute("aria-disabled") === "true";
 
 describe("CommitBox", () => {
   it("placeholder is the default message; an empty submit uses it", () => {
@@ -66,20 +67,59 @@ describe("CommitBox", () => {
     expect(button().textContent).toBe("Commit");
   });
 
-  it("is disabled when there's nothing to commit", () => {
-    const { git } = setup({ dirty: false, ahead: 1 });
-    expect(button().disabled).toBe(true);
+  it("is unavailable, but focusable, when there's nothing to do", () => {
+    const { git } = setup({ dirty: false, ahead: 0 });
+    expect(off(button())).toBe(true);
+    expect(button().disabled).toBe(false);
+    expect(button().title).toBe("Nothing to commit");
     fireEvent.keyDown(field(), { key: "Enter", ctrlKey: true });
+    fireEvent.click(button());
     expect(git.commit).not.toHaveBeenCalled();
   });
 
-  it("is disabled while an op runs and during a rebase", () => {
+  it("pushes unpushed commits from a clean tree", () => {
+    const { git } = setup({ dirty: false, ahead: 2 });
+    expect(button().textContent).toBe("Push");
+    fireEvent.click(button());
+    expect(git.commit).toHaveBeenCalled();
+  });
+
+  it("reads sync when the remote is ahead", () => {
+    const { unmount } = setup({ behind: 1 });
+    expect(button().textContent).toBe("Commit & sync");
+    expect(button().title).toMatch(
+      /^Commit & sync: pulls the remote's commit first/,
+    );
+    unmount();
+    setup({ dirty: false, ahead: 1, behind: 2 });
+    expect(button().textContent).toBe("Sync");
+  });
+
+  it("is unavailable while an op runs and during a rebase", () => {
     const git = fakeGit({ runningOf: { [FOLDER]: "pull" } });
     const { rerender } = render(<CommitBox {...props(git)} />);
-    expect(button().disabled).toBe(true);
+    expect(off(button())).toBe(true);
     rerender(<CommitBox {...props(fakeGit(), { state: "rebasing" })} />);
-    expect(button().disabled).toBe(true);
+    expect(off(button())).toBe(true);
     expect(button().title).toBe("Finish the rebase in a terminal first");
+  });
+
+  it("Esc goes back to the editor; app shortcuts pass through", () => {
+    const onFocusEditor = vi.fn();
+    const outer = vi.fn();
+    render(
+      <div onKeyDown={outer}>
+        <CommitBox {...props(fakeGit())} onFocusEditor={onFocusEditor} />
+      </div>,
+    );
+    fireEvent.keyDown(field(), { key: "Escape" });
+    expect(onFocusEditor).toHaveBeenCalled();
+    fireEvent.keyDown(field(), { key: "G", ctrlKey: true, shiftKey: true });
+    expect(outer).toHaveBeenCalledTimes(1);
+    // Typing and editing keys stay in the field.
+    fireEvent.keyDown(field(), { key: "a" });
+    fireEvent.keyDown(field(), { key: "z", ctrlKey: true, shiftKey: true });
+    expect(outer).toHaveBeenCalledTimes(1);
   });
 
   it("clears the message after a successful commit", () => {

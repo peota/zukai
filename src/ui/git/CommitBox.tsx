@@ -5,7 +5,7 @@ import type { RepoStatus } from "../../git/api";
 import { defaultCommitMessage } from "../../git/messages";
 import type { GitSyncApi } from "../../git/useGitSync";
 import { Icon } from "../icons";
-import { syncRules } from "./syncButtons";
+import { commitLabel, syncRules } from "./syncButtons";
 
 const COMMIT_KEYS = formatKeys(["Mod", "Enter"], detectPlatform());
 
@@ -16,6 +16,20 @@ export interface CommitBoxProps {
   /** Open files under the folder with edits not yet saved to disk. */
   unsaved: number;
   onSaveAll(): void;
+  /** Esc in the message: back to the editor. */
+  onFocusEditor?(): void;
+}
+
+/**
+ * Whether a key pressed in a Git text field stays there: typing, editing and
+ * moving do; the app's Mod+Shift shortcuts (Mod+Shift+G closing the panel,
+ * say) and Esc go on. Mod+Shift+Z is redo, so it stays.
+ */
+export function keyStaysInField(e: React.KeyboardEvent): boolean {
+  if (e.key === "Escape") return false;
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.shiftKey && /^[a-y]$/i.test(e.key)) return false;
+  return true;
 }
 
 /**
@@ -29,6 +43,7 @@ export function CommitBox({
   status,
   unsaved,
   onSaveAll,
+  onFocusEditor,
 }: CommitBoxProps) {
   const [message, setMessage] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
@@ -37,15 +52,15 @@ export function CommitBox({
   const landed = git.error(folder)?.committed === true;
   const placeholder = defaultCommitMessage(new Date());
   const rule = syncRules(status, running).commit;
-  const disabled = rule.disabled || !status.dirty;
+  // Clean with unpushed commits, it pushes them (rule.inert covers both).
+  const disabled = rule.disabled || rule.inert;
+  const label = commitLabel(status);
   const title =
-    status.state !== "none"
+    status.state !== "none" || rule.inert
       ? rule.title
-      : !status.dirty
-        ? "Nothing to commit"
-        : status.origin
-          ? `Commit and push (${COMMIT_KEYS})`
-          : `Commit (${COMMIT_KEYS})`;
+      : label === "Commit & sync" || label === "Sync"
+        ? `${label}: pulls the remote's ${status.behind === 1 ? "commit" : `${status.behind} commits`} first (${COMMIT_KEYS})`
+        : `${label} (${COMMIT_KEYS})`;
 
   // The commit landed (even if its push then failed): start fresh.
   const outcome = `${justDone === "commit"}|${landed}`;
@@ -81,7 +96,13 @@ export function CommitBox({
         spellCheck={false}
         onChange={(e) => setMessage(e.target.value)}
         onKeyDown={(e) => {
-          e.stopPropagation(); // keep app shortcuts out of the field
+          if (e.key === "Escape" && onFocusEditor) {
+            e.preventDefault();
+            e.stopPropagation();
+            onFocusEditor();
+            return;
+          }
+          if (keyStaysInField(e)) e.stopPropagation();
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
             e.preventDefault();
             submit();
@@ -92,9 +113,11 @@ export function CommitBox({
       <button
         type="button"
         title={title}
-        disabled={disabled}
+        // Focusable while unavailable, so a finished commit keeps the keyboard.
+        aria-disabled={disabled || undefined}
+        aria-busy={running === "commit" || undefined}
         onClick={submit}
-        className="mt-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-[6px] bg-accent px-3 font-medium text-accent-fg outline-none hover:brightness-110 focus-visible:shadow-[0_0_0_2px_var(--z-side),0_0_0_4px_var(--z-focus)] disabled:opacity-40 disabled:hover:brightness-100"
+        className="mt-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-[6px] bg-accent px-3 font-medium text-accent-fg outline-none hover:brightness-110 focus-visible:shadow-[0_0_0_2px_var(--z-side),0_0_0_4px_var(--z-focus)] aria-disabled:opacity-40 aria-disabled:hover:brightness-100"
       >
         <Icon
           name={running === "commit" ? "spinner" : "check"}
@@ -105,7 +128,7 @@ export function CommitBox({
               : ""
           }
         />
-        {status.origin ? "Commit & push" : "Commit"}
+        {label}
       </button>
       {unsaved > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-x-1 text-ui-sm text-muted">
