@@ -49,6 +49,15 @@ export const fileRead = (path: string): Promise<FileRead> =>
 export const fileReadBytes = (path: string): Promise<ArrayBuffer> =>
   invoke<ArrayBuffer>("file_read_bytes", { path });
 
+/** SPIKE: writes raw bytes (an annotated PDF) over a granted File. */
+export const writeFileBytes = (
+  path: string,
+  bytes: Uint8Array,
+): Promise<void> =>
+  invoke<void>("file_write_bytes", bytes, {
+    headers: { "x-path": encodeURIComponent(path) },
+  });
+
 /** `refused_exec`: it would run or install something, so it isn't opened. */
 export type OpenOutcome = { kind: "opened" } | { kind: "refused_exec" };
 

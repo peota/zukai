@@ -35,3 +35,43 @@
 .zukai-pdf .pdfViewer .canvasWrapper .selection {
   background: var(--z-accent-soft);
 }
+
+/*
+ * pdf.js's own per-mark bar (delete, highlight colour) and the "Highlight"
+ * button on a text selection: a Zukai float, in the theme's tokens.
+ */
+.zukai-pdf .editToolbar {
+  --editor-toolbar-bg-color: var(--z-surface);
+  --editor-toolbar-fg-color: var(--z-muted);
+  --editor-toolbar-border-color: transparent;
+  --editor-toolbar-hover-bg-color: var(--z-row-hover);
+  --editor-toolbar-hover-fg-color: var(--z-text);
+  --editor-toolbar-focus-outline-color: var(--z-focus);
+  --editor-toolbar-shadow: var(--z-shadow-float);
+  --editor-toolbar-padding: 4px;
+  border-radius: var(--z-radius-float);
+}
+.zukai-pdf .editToolbar .buttons {
+  gap: 2px;
+}
+/* Tailwind's reset leaves pdf.js's buttons without a height: the icon
+   (a mask on ::before) then drifts out of its button. */
+.zukai-pdf .editToolbar .buttons > button,
+.zukai-pdf .editToolbar .buttons .basic {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--editor-toolbar-height);
+  min-width: var(--editor-toolbar-height);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--z-text);
+}
+.zukai-pdf .editToolbar .buttons > button:hover {
+  background: var(--z-row-hover);
+}
+.zukai-pdf .editToolbar .buttons .divider {
+  height: 16px;
+  border-left-color: var(--z-hairline);
+}

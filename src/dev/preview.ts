@@ -720,6 +720,8 @@ const handlers: Record<string, (a: Args) => unknown> = {
   },
   file_read_bytes: (a) =>
     new TextEncoder().encode(files[a.path as string] ?? "").buffer,
+  // SPIKE: an annotated PDF's save; the preview keeps nothing.
+  file_write_bytes: () => null,
   file_fingerprint: (a) =>
     (a.path as string) in files ? fp(files[a.path as string]) : null,
   file_fingerprint_quick: (a) => a.expected,

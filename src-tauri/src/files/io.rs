@@ -222,6 +222,18 @@ pub fn write_file(
     }
 }
 
+/// SPIKE: writes raw bytes (an annotated PDF) over an existing file, atomically,
+/// with no fingerprint check. A symlink keeps pointing at its target.
+pub fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), FileError> {
+    let target = resolve_write_target(path)?;
+    let meta = fs::metadata(&target)?;
+    if !meta.is_file() {
+        return Err(FileError::NotAFile);
+    }
+    atomic_write_with_mode(&target, bytes, mode_to_keep(Some(&meta)))?;
+    Ok(())
+}
+
 /// Writes `text` to `path` with no fingerprint check (the OS dialog already
 /// confirmed any overwrite). A symlink at `path` keeps pointing at its target.
 pub fn save_as(path: &Path, text: &str, format: &FileFormat) -> Result<WriteOutcome, FileError> {

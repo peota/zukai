@@ -54,6 +54,12 @@ import {
   GitCompare,
   ExternalLink,
   Loader2,
+  MousePointer2,
+  Highlighter,
+  PenLine,
+  Type,
+  Undo2,
+  Redo2,
 } from "lucide-react";
 import { CANVAS_EXT, IMAGE_EXTS, PDF_EXT } from "../model/kinds";
 
@@ -116,7 +122,14 @@ export type IconName =
   // A diff Tab.
   | "gitCompare"
   | "externalLink"
-  | "spinner";
+  | "spinner"
+  // A PDF's mark-up bar.
+  | "pointer"
+  | "highlighter"
+  | "pen"
+  | "textTool"
+  | "undo"
+  | "redo";
 
 const DATA_EXTS = [".json", ".jsonc", ".yaml", ".yml", ".xml", ".toml"];
 const TABLE_EXTS = [".csv", ".tsv"];
@@ -216,6 +229,12 @@ const ICONS: Record<IconName, LucideIcon> = {
   gitCompare: GitCompare,
   externalLink: ExternalLink,
   spinner: Loader2,
+  pointer: MousePointer2,
+  highlighter: Highlighter,
+  pen: PenLine,
+  textTool: Type,
+  undo: Undo2,
+  redo: Redo2,
 };
 
 export function Icon({
