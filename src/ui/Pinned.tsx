@@ -10,6 +10,8 @@ export interface PinnedItem {
   icon: IconName;
   /** False for a pinned Tab that was closed: shown dimmed, reopens on click. */
   open: boolean;
+  /** A File's path: its tooltip, so same-named Files can be told apart. */
+  path?: string;
 }
 
 const iconOf = (t: TabState): IconName =>
@@ -29,6 +31,7 @@ export function pinnedItems(
     title: t.title,
     icon: iconOf(t),
     open,
+    path: t.file?.path,
   });
   return [
     ...tabs.filter((t) => t.pinned).map((t) => item(t, true)),
@@ -63,7 +66,13 @@ export function recentItems(
     const key = keyOf(t.file.path);
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ id, title: t.title, icon: iconOf(t), open: open.has(id) });
+    out.push({
+      id,
+      title: t.title,
+      icon: iconOf(t),
+      open: open.has(id),
+      path: t.file.path,
+    });
     if (out.length === RECENT_SHOWN) break;
   }
   return out;
@@ -100,14 +109,17 @@ export function TabList({
   return (
     <section className="flex max-h-[35%] min-h-0 shrink-0 flex-col">
       <SectionHeading label={label.toUpperCase()} />
-      <ul aria-label={label} className="min-h-0 overflow-y-auto pb-1">
+      <ul
+        aria-label={label}
+        className="min-h-0 overflow-y-auto pb-1 [scrollbar-gutter:stable]"
+      >
         {items.map((item) => {
           const active = item.open && item.id === activeId;
           return (
             <li
               key={item.id}
               aria-current={active ? "true" : undefined}
-              title={item.open ? item.title : `${item.title} (closed)`}
+              title={(item.path ?? item.title) + (item.open ? "" : " (closed)")}
               tabIndex={item.id === stop ? 0 : -1}
               onKeyDown={(e) => {
                 const li = e.currentTarget;
@@ -140,7 +152,7 @@ export function TabList({
                 }
               }}
               className={
-                "flex h-8 cursor-default items-center gap-2 rounded-[6px] px-2 whitespace-nowrap outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--z-accent-soft)] " +
+                "flex h-8 cursor-default items-center gap-2 rounded-[6px] px-2 whitespace-nowrap outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--z-focus)] " +
                 // The active item's fill belongs to its home row (the tree or
                 // Scratchpads); a shortcut list marks it by ink and icon alone,
                 // so the screen never shows two selected rows for one Tab.

@@ -25,8 +25,9 @@
   --z-text: #18181b;
   --z-muted: #52525b;
   --z-faint: #6e6e78;
-  --z-row-hover: rgb(24 24 27 / 0.05);
-  --z-row-sel: rgb(24 24 27 / 0.08);
+  /* Hover and selected stay clearly apart: a hint, then a fill. */
+  --z-row-hover: rgb(24 24 27 / 0.04);
+  --z-row-sel: rgb(24 24 27 / 0.09);
   --z-active-line: rgb(24 24 27 / 0.025);
 
   --z-danger: #be123c;
@@ -87,8 +88,8 @@
   --z-text: #2a251e;
   --z-muted: #5c5446;
   --z-faint: #6b6252;
-  --z-row-hover: rgb(60 45 20 / 0.06);
-  --z-row-sel: rgb(60 45 20 / 0.1);
+  --z-row-hover: rgb(60 45 20 / 0.05);
+  --z-row-sel: rgb(60 45 20 / 0.12);
   --z-active-line: rgb(60 45 20 / 0.03);
   --z-bar-info-bg: #f1ece1;
   --z-bar-info-fg: #5c5446;
@@ -108,8 +109,8 @@
   --z-text: #e7e7ea;
   --z-muted: #a1a1aa;
   --z-faint: #85858f;
-  --z-row-hover: rgb(255 255 255 / 0.05);
-  --z-row-sel: rgb(255 255 255 / 0.08);
+  --z-row-hover: rgb(255 255 255 / 0.04);
+  --z-row-sel: rgb(255 255 255 / 0.1);
   --z-active-line: rgb(255 255 255 / 0.025);
 
   --z-danger: #f87171;
@@ -379,6 +380,10 @@ body {
 .z-tab:hover + .z-tab > .z-tab-sep,
 .z-tabs.is-dragging .z-tab-sep {
   visibility: hidden;
+}
+/* The Library tree with rows below the fold fades at its foot. */
+.z-fade-bottom {
+  mask-image: linear-gradient(to top, transparent, #000 20px);
 }
 /* A strip with tabs scrolled out of view fades at that end. */
 .z-tabs.z-fade-start {

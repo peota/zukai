@@ -354,7 +354,11 @@ describe("Sidebar", () => {
         })}
       />,
     );
-    expect(screen.getByText("No matches")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /^Nothing named ".*"\. Search looks at file and Scratchpad names/,
+      ),
+    ).toBeInTheDocument();
 
     // Esc clears the filter.
     key(screen.getByPlaceholderText("Search Library"), "Escape");
@@ -1230,6 +1234,7 @@ describe("Sidebar added folders", () => {
     expect(menuItems()).toEqual([
       "New file",
       "New folder",
+      "New canvas",
       "Show in Explorer",
       "Open in terminal",
       "Copy path",
@@ -1245,6 +1250,7 @@ describe("Sidebar added folders", () => {
     expect(menuItems()).toEqual([
       "New file",
       "New folder",
+      "New canvas",
       "Show in Explorer",
       "Open in terminal",
       "Copy path",
@@ -1923,5 +1929,48 @@ describe("Sidebar git", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(c.onCloneFolder).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("Sidebar search across lists", () => {
+  it("narrows Recent, Pinned and Scratchpads to what matches, and marks it", () => {
+    setup({
+      search: { query: "redis", ready: true, results: [] },
+      searching: true,
+      rows: [],
+      recent: [
+        { id: "r1", title: "redis failover.md", icon: "markdown", open: true },
+        { id: "r2", title: "k8s.sh", icon: "shell", open: true },
+      ],
+      pinned: [{ id: "p1", title: "runbook.pdf", icon: "pdf", open: true }],
+      scratchpads: [
+        {
+          id: "s1",
+          title: "Scratchpad 2",
+          kind: "text",
+          hint: "redis-cli ping",
+        },
+        { id: "s2", title: "Scratchpad 3", kind: "text", hint: "SELECT 1" },
+      ],
+    });
+    const recent = screen.getByRole("list", { name: "Recent" });
+    expect(within(recent).getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.queryByRole("list", { name: "Pinned" })).toBeNull();
+    const pads = screen.getByRole("list", { name: "Scratchpads" });
+    expect(within(pads).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(pads).getByText("redis").tagName).toBe("MARK");
+    // The tree had none: the status says only file names missed.
+    expect(
+      screen.getByText("No file names match in the Library."),
+    ).toBeInTheDocument();
+  });
+
+  it("a query shows a clear button", () => {
+    const { p } = setup({
+      search: { query: "x", ready: true, results: [] },
+      searching: true,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(p.onSearch).toHaveBeenCalledWith("");
   });
 });

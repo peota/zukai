@@ -419,7 +419,12 @@ const pdf = (() => {
   return out + `startxref\n${xref}\n%%EOF\n`;
 })();
 
+/** An added folder beside the Library, as "Add folder…" makes one. */
+const VOKI = "C:\\repos\\voki";
+
 const files: Record<string, string> = {
+  [join(VOKI, "README.md")]: "# voki\n",
+  [join(join(VOKI, "src"), "main.ts")]: "export {};\n",
   [join(ROOT, "flow.excalidraw")]: flow,
   [join(ROOT, "logo.svg")]: logo,
   [join(ROOT, "incidents\\img\\failover.svg")]: failover,
@@ -431,7 +436,10 @@ const files: Record<string, string> = {
   [join(ROOT, "order-paid.json")]: json,
   [join(ROOT, "onboarding.txt")]: notes,
 };
+
 const dirs = new Set([
+  VOKI,
+  join(VOKI, "src"),
   ROOT,
   join(ROOT, "incidents"),
   join(ROOT, "snippets"),
@@ -634,7 +642,11 @@ const handlers: Record<string, (a: Args) => unknown> = {
     UNSAVED && a.id === "f1" ? `${sh}\n# Drain a node first\n` : null,
   take_launch_paths: () => ({ paths: [], folders: [], missing: [] }),
   grants_filter: (a) => a.paths,
-  library_root: () => ({ root: ROOT, available: true, added: [] }),
+  library_root: () => ({
+    root: ROOT,
+    available: true,
+    added: [{ path: VOKI, available: true }],
+  }),
   library_list: (a) => list(a.dir as string),
   library_search: (a) => ({
     entries: Object.keys(files)

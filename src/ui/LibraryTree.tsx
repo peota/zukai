@@ -7,6 +7,7 @@ import type {
 } from "react";
 import type { Entry } from "../library/api";
 import type { Row } from "../library/tree";
+import { Highlight } from "./Highlight";
 import { Chevron, fileIcon, Icon, MoreIcon } from "./icons";
 import { parentOf, splitName } from "./libraryEntries";
 import type { PointerHandlers } from "./useFolderDrag";
@@ -29,6 +30,8 @@ export interface LibraryTreeProps {
   rows: Row[];
   /** Search results show every folder open. */
   searching: boolean;
+  /** The search, to mark each name's match. */
+  query?: string;
   isOpen(path: string): boolean;
   activePath: string | null;
   /** The File last revealed (a new object each time): its row scrolls into view. */
@@ -84,6 +87,7 @@ export function LibraryTree({
   treeRef,
   rows,
   searching,
+  query,
   isOpen,
   activePath,
   revealed = null,
@@ -117,6 +121,20 @@ export function LibraryTree({
   const focusTree = () => treeRef.current?.focus({ preventScroll: true });
 
   const multi = selected.size > 0;
+
+  // More rows below the fold: the tree fades out at its foot, so it doesn't
+  // read as ending at the Scratchpads edge.
+  const [fade, setFade] = useState(false);
+  const measureFade = () => {
+    const el = treeRef.current;
+    if (!el) return;
+    const more = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+    setFade((f) => (f === more ? f : more));
+  };
+  useEffect(() => {
+    const id = requestAnimationFrame(measureFade);
+    return () => cancelAnimationFrame(id);
+  });
 
   // A revealed File's row scrolls into view (once per reveal).
   useEffect(() => {
@@ -249,6 +267,12 @@ export function LibraryTree({
     onContextMenu(entry, e.clientX, e.clientY);
   };
 
+  // Rows after the first added folder's heading belong to it: they start
+  // at its own left edge, as the Library's do under LIBRARY.
+  const firstHeading = rows.findIndex((r) => r.heading !== undefined);
+  const indentOf = (i: number, depth: number) =>
+    firstHeading >= 0 && i > firstHeading ? Math.max(0, depth - 1) : depth;
+
   return (
     <div
       ref={treeRef}
@@ -268,7 +292,11 @@ export function LibraryTree({
         onCursor(rows[a >= 0 ? a : 0].entry.path);
       }}
       onContextMenu={(e) => openMenu(e, null)}
-      className="group/tree min-h-0 flex-1 overflow-y-auto pb-2 outline-none"
+      onScroll={measureFade}
+      className={
+        "group/tree min-h-0 flex-1 overflow-y-auto pb-2 outline-none [scrollbar-gutter:stable] " +
+        (fade ? "z-fade-bottom" : "")
+      }
     >
       {rows.map((r, i) => {
         const e = r.entry;
@@ -313,33 +341,42 @@ export function LibraryTree({
               onContextMenu={(ev) => openMenu(ev, e)}
               {...dragHandlers(e)}
               className={
-                "mt-2 flex h-8 cursor-default items-center gap-2 rounded-[6px] pr-1 whitespace-nowrap " +
+                // A section of its own, like LIBRARY: the folder's name in
+                // the heading style, its parent path faint after it.
+                "group/head mt-4 mb-0.5 flex h-7 cursor-default items-center gap-1.5 rounded-[6px] pr-0.5 pl-2 text-ui-xs font-semibold tracking-[0.06em] whitespace-nowrap text-faint " +
                 motion +
-                (missing ? "text-faint " : "text-muted ") +
                 (target
                   ? "bg-row-sel shadow-[inset_0_0_0_1px_var(--z-accent)] "
                   : "hover:bg-row-hover ") +
                 (isCursor
-                  ? "group-focus/tree:shadow-[inset_0_0_0_1px_var(--z-accent-soft)]"
+                  ? "group-focus/tree:shadow-[inset_0_0_0_1px_var(--z-focus)]"
                   : "")
               }
             >
-              <span className="flex w-3.5 shrink-0 justify-center text-faint">
-                <Chevron open={!missing && open} />
-              </span>
-              <span className="max-w-[70%] min-w-0 shrink-0 truncate">
+              <span className="max-w-[70%] min-w-0 shrink-0 truncate uppercase">
                 {e.name}
               </span>
               {/* The parent path, cut from the left so its end shows. */}
-              <span className="min-w-0 flex-1 truncate text-left text-ui-sm text-faint [direction:rtl]">
+              <span className="min-w-0 flex-1 truncate text-left font-normal tracking-normal [direction:rtl]">
                 <bdi>{parentOf(e.path)}</bdi>
               </span>
               {missing && (
-                <span className="shrink-0 text-ui-sm text-faint">
+                <span className="shrink-0 font-normal tracking-normal">
                   Not found
                 </span>
               )}
               {copyHint}
+              {/* Collapsed: always says so; open: on hover, like the ⋯. */}
+              <span
+                className={
+                  "flex size-6 shrink-0 items-center justify-center " +
+                  (!missing && open
+                    ? "opacity-0 group-hover/head:opacity-100"
+                    : "")
+                }
+              >
+                <Chevron open={!missing && open} />
+              </span>
               <button
                 type="button"
                 aria-label={`${e.name} actions`}
@@ -351,7 +388,11 @@ export function LibraryTree({
                   const b = ev.currentTarget.getBoundingClientRect();
                   onContextMenu(e, b.left, b.bottom + 4);
                 }}
-                className="flex size-6 shrink-0 items-center justify-center rounded-[5px] text-faint hover:bg-row-hover hover:text-text"
+                className={
+                  "flex size-6 shrink-0 items-center justify-center rounded-[5px] font-normal hover:bg-row-hover hover:text-text " +
+                  // Quiet until the sidebar is pointed at, as LIBRARY's are.
+                  "opacity-0 transition-opacity duration-150 ease-out group-focus-within/side:opacity-100 group-hover/side:opacity-100 motion-reduce:transition-none"
+                }
               >
                 <MoreIcon />
               </button>
@@ -374,14 +415,19 @@ export function LibraryTree({
               aria-current={active ? "true" : undefined}
               aria-disabled={blocked ? "true" : undefined}
               title={blocked ?? e.path}
-              style={{ paddingLeft: 8 + r.depth * 16 }}
+              style={{ paddingLeft: 8 + indentOf(i, r.depth) * 16 }}
               onClick={(ev) => click(ev, r)}
               onContextMenu={(ev) => openMenu(ev, e)}
               {...dragHandlers(e)}
               className={
                 "relative flex h-8 cursor-default items-center gap-2 rounded-[6px] pr-2 whitespace-nowrap " +
                 motion +
-                (blocked ? "text-faint " : "text-text ") +
+                // Folders in muted ink, files in text: the notes stand out.
+                (blocked
+                  ? "text-faint "
+                  : e.isDir && !active
+                    ? "text-muted "
+                    : "text-text ") +
                 (target
                   ? "bg-row-sel shadow-[inset_0_0_0_1px_var(--z-accent)] "
                   : isSelected
@@ -390,18 +436,18 @@ export function LibraryTree({
                       ? "bg-row-sel "
                       : "hover:bg-row-hover ") +
                 (isCursor
-                  ? "group-focus/tree:shadow-[inset_0_0_0_1px_var(--z-accent-soft)]"
+                  ? "group-focus/tree:shadow-[inset_0_0_0_1px_var(--z-focus)]"
                   : "")
               }
             >
               {/* Indent guides: a hairline under each ancestor's chevron,
                   joining row to row into one line per open folder. */}
-              {Array.from({ length: r.depth }, (_, d) => (
+              {Array.from({ length: indentOf(i, r.depth) }, (_, d) => (
                 <span
                   key={d}
                   aria-hidden="true"
                   data-indent-guide=""
-                  className="pointer-events-none absolute inset-y-0 w-px bg-hairline"
+                  className="pointer-events-none absolute inset-y-0 w-px bg-hairline-strong"
                   style={{ left: 8 + d * 16 + 7 }}
                 />
               ))}
@@ -431,7 +477,13 @@ export function LibraryTree({
                   }}
                 />
               ) : (
-                <span className="min-w-0 flex-1 truncate">{e.name}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  {searching ? (
+                    <Highlight text={e.name} query={query} />
+                  ) : (
+                    e.name
+                  )}
+                </span>
               )}
               {e.link === "inside" && (
                 <span data-link-glyph="" className="shrink-0 text-faint">
@@ -443,7 +495,7 @@ export function LibraryTree({
             {pendingTrash?.path === e.path && (
               <TrashConfirm
                 pending={pendingTrash}
-                indent={8 + r.depth * 16}
+                indent={8 + indentOf(i, r.depth) * 16}
                 onConfirm={() => {
                   onConfirmTrash();
                   focusTree();
