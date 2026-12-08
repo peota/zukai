@@ -45,7 +45,9 @@ describe("renderMarkdown", () => {
       ].join("\n\n"),
     );
     expect(d.querySelector("b")?.textContent).toBe("bold");
-    expect(d.querySelector("script, iframe, form, input, img")).toBeNull();
+    expect(d.querySelector("script, iframe, form, input")).toBeNull();
+    // An image stays, without its handler (a local `src` waits for Rust).
+    expect(d.querySelector("img")?.getAttribute("src")).toBeNull();
     // HTML only: no SVG or MathML (their own script and link paths).
     expect(
       dom('<svg><a href="#x"><text>t</text></a></svg>').querySelector("svg"),
@@ -61,12 +63,42 @@ describe("renderMarkdown", () => {
     expect(d.innerHTML).not.toMatch(/onerror|onclick|javascript:|style=/i);
   });
 
-  it("shows an image's alt text instead of loading it", () => {
-    const d = dom("![a cat](https://example.com/cat.png) ![](local.png)");
-    expect(d.querySelector("img")).toBeNull();
-    expect(
-      [...d.querySelectorAll(".z-md-img")].map((s) => s.textContent),
-    ).toEqual(["[image: a cat]", "[image]"]);
+  it("loads web and data images, and keeps a local one's path aside", () => {
+    const d = dom(
+      "![a cat](https://example.com/cat.png) ![](img/local.png) " +
+        "![x](data:image/png;base64,AAAA) ![](C:/pics/a.png) " +
+        "![bad](javascript:alert(1))",
+    );
+    const imgs = [...d.querySelectorAll("img")];
+    expect(imgs.map((i) => i.getAttribute("src"))).toEqual([
+      "https://example.com/cat.png",
+      null,
+      "data:image/png;base64,AAAA",
+      null,
+      null,
+    ]);
+    expect(imgs.map((i) => i.getAttribute("data-z-src"))).toEqual([
+      null,
+      "img/local.png",
+      null,
+      "C:/pics/a.png",
+      null,
+    ]);
+    expect(imgs[0].getAttribute("alt")).toBe("a cat");
+  });
+
+  it("shows a resized image at its width", () => {
+    const d = dom('<img src="img/cat.png" alt="cat" width="50%">');
+    const img = d.querySelector("img")!;
+    expect(img.getAttribute("width")).toBe("50%");
+    // In a paragraph, as in the rich editor: the same width and spacing.
+    expect(img.parentElement?.tagName).toBe("P");
+    expect(img.getAttribute("data-z-src")).toBe("img/cat.png");
+  });
+
+  it("never takes a local path from raw HTML's own attribute", () => {
+    const d = dom('<img src="https://x/y.png" data-z-src="secret.png">');
+    expect(d.querySelector("img")?.getAttribute("data-z-src")).toBeNull();
   });
 });
 

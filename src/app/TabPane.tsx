@@ -254,6 +254,7 @@ export function TabPane(p: TabPaneProps) {
                     onZoom={p.onZoom}
                     register={p.registerRich}
                     onConflict={p.onRichConflict}
+                    base={tab.file?.path ?? null}
                   />
                 ) : (
                   <div className="size-full bg-editor" />
@@ -283,6 +284,7 @@ export function TabPane(p: TabPaneProps) {
                     loadContent={p.loadContent}
                     feed={p.feed}
                     onOpenLink={p.onOpenLink}
+                    base={tab.file?.path ?? null}
                   />
                 </div>
               ))}

@@ -1,8 +1,21 @@
 import DOMPurify from "dompurify";
 import { Marked } from "marked";
 import { DIRECTED_TAGS, textDirection } from "./direction";
+import { imageSource, LOCAL_SRC } from "./images";
 
 const md = new Marked({ gfm: true, breaks: false, async: false });
+// A resized image on a line of its own (`<img … width>`) sits in a paragraph,
+// as in the rich editor: the same prose measure for its width, and the same
+// spacing around it.
+md.use({
+  renderer: {
+    html({ text, block }) {
+      return block && /^\s*<img\b[^<>]*>\s*$/i.test(text)
+        ? `<p>${text.trim()}</p>\n`
+        : false;
+    },
+  },
+});
 
 /**
  * A link the preview may open: web and mail links (in the browser) and
@@ -25,15 +38,20 @@ export function slug(text: string): string {
 }
 
 const purifier = DOMPurify();
+purifier.addHook("beforeSanitizeAttributes", (node) => {
+  // Web and data images load as they are; a local one (beside the note) is
+  // read by Rust later, so its path is kept aside (the sanitizer would drop
+  // a `C:\…` path). Anything else never loads.
+  if (node.tagName !== "IMG") return;
+  const src = node.getAttribute("src");
+  node.removeAttribute(LOCAL_SRC);
+  const source = imageSource(src);
+  if (source?.kind !== "url") node.removeAttribute("src");
+  if (source?.kind === "local") node.setAttribute(LOCAL_SRC, source.src);
+});
 purifier.addHook("afterSanitizeAttributes", (node) => {
-  // Images aren't loaded (the app fetches nothing from the web, and local
-  // paths aren't readable from the page): their alt text stands in.
   if (node.tagName === "IMG") {
-    const alt = node.getAttribute("alt") ?? "";
-    const span = node.ownerDocument.createElement("span");
-    span.className = "z-md-img";
-    span.textContent = alt ? `[image: ${alt}]` : "[image]";
-    node.replaceWith(span);
+    node.setAttribute("referrerpolicy", "no-referrer");
     return;
   }
   // A task list's box ("- [x] done") stays, read-only; no other input does.

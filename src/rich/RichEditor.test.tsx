@@ -2,8 +2,10 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EditorView } from "@milkdown/kit/prose/view";
+import { NodeSelection } from "@milkdown/kit/prose/state";
 import type { TextBridge } from "../editor/EditorHost";
 import RichEditor, { useRich, type RichEditorProps } from "./RichEditor";
+import { setImageReader } from "../markdown/images";
 
 const hook = vi.hoisted(() => ({
   /** Runs as the editor is being built (after its last text check). */
@@ -179,17 +181,161 @@ describe("RichEditor", () => {
     expect(r.props.onOpenLink).not.toHaveBeenCalled();
   });
 
-  it("image_shows_alt_text", async () => {
+  it("image_beside_the_note_is_shown", async () => {
+    const read = vi.fn(async () => new ArrayBuffer(4));
+    setImageReader(read);
+    URL.createObjectURL ??= () => "";
+    const blob = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:cat");
+    const bridge = fakeBridge({ a: "![a cat](img/cat.png)\n" });
+    const r = mount(bridge, { base: "C:/notes/a.md" });
+    await viewOf();
+    const img = await waitFor(() => {
+      const el = r.container.querySelector<HTMLImageElement>(".z-md-image img");
+      expect(el?.getAttribute("src")).toBe("blob:cat");
+      return el!;
+    });
+    expect(img.alt).toBe("a cat");
+    expect(read).toHaveBeenCalledWith("C:/notes/a.md", "img/cat.png");
+    blob.mockRestore();
+  });
+
+  it("image_that_cant_be_read_shows_alt_text", async () => {
+    setImageReader(async () => {
+      throw new Error("not granted");
+    });
     const bridge = fakeBridge({ a: "![a cat](cat.png)\n" });
     const r = mount(bridge);
     await viewOf();
     await waitFor(() =>
       expect(r.container.textContent).toContain("[image: a cat]"),
     );
-    // (ProseMirror's own separator after an inline node is no image.)
+  });
+
+  it("web_image_loads_as_is", async () => {
+    const bridge = fakeBridge({ a: "![](https://example.com/cat.png)\n" });
+    const r = mount(bridge);
+    await viewOf();
+    const img = await waitFor(() =>
+      r.container.querySelector<HTMLImageElement>(".z-md-image img")!,
+    );
+    expect(img.getAttribute("src")).toBe("https://example.com/cat.png");
+  });
+
+  it("image_size_bar_writes_a_width", async () => {
+    const bridge = fakeBridge({ a: "![a cat](https://x/cat.png)\n" });
+    const r = mount(bridge);
+    await viewOf();
+    const half = await waitFor(() =>
+      r.container.querySelector<HTMLButtonElement>(
+        '.z-md-image-sizes button[data-width="50%"]',
+      )!,
+    );
+    fireEvent.click(half);
+    await waitFor(() =>
+      expect(bridge.text("a")).toBe(
+        '<img src="https://x/cat.png" alt="a cat" width="50%">\n',
+      ),
+    );
+    expect(half.getAttribute("aria-pressed")).toBe("true");
     expect(
-      r.container.querySelector("img:not(.ProseMirror-separator)"),
-    ).toBeNull();
+      r.container.querySelector<HTMLElement>(".z-md-image")!.style.width,
+    ).toBe("50%");
+    // Original takes the size away: Markdown again.
+    fireEvent.click(
+      r.container.querySelector('.z-md-image-sizes button[data-width=""]')!,
+    );
+    await waitFor(() =>
+      expect(bridge.text("a")).toBe("![a cat](https://x/cat.png)\n"),
+    );
+  });
+
+  it("image_corner_drag_writes_pixels", async () => {
+    const bridge = fakeBridge({
+      a: '<img src="https://x/cat.png" width="200">\n',
+    });
+    const r = mount(bridge);
+    await viewOf();
+    const box = await waitFor(() =>
+      r.container.querySelector<HTMLElement>(".z-md-image")!,
+    );
+    expect(box.style.width).toBe("200px");
+    box.getBoundingClientRect = () => ({ width: 200 }) as DOMRect;
+    const handle = box.querySelector(".z-md-image-handle")!;
+    fireEvent.pointerDown(handle, { button: 0, clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientX: 160, pointerId: 1 });
+    const readout = box.querySelector<HTMLElement>(".z-md-image-readout")!;
+    expect(readout.textContent).toBe("260 px");
+    fireEvent.pointerUp(handle, { clientX: 160, pointerId: 1 });
+    await waitFor(() =>
+      expect(bridge.text("a")).toBe(
+        '<img src="https://x/cat.png" width="260">\n',
+      ),
+    );
+    // A pixel width isn't a preset: the bar says what it is.
+    expect(readout.textContent).toBe("260 px");
+    expect(readout.hidden).toBe(false);
+    expect(box.querySelector('[aria-pressed="true"]')).toBeNull();
+  });
+
+  it("image_stays_selected_after_resizing", async () => {
+    const bridge = fakeBridge({ a: "![a cat](https://x/cat.png)\n" });
+    const r = mount(bridge);
+    const view = await viewOf();
+    const box = await waitFor(() =>
+      r.container.querySelector<HTMLElement>(".z-md-image")!,
+    );
+    act(() => {
+      view.dispatch(
+        view.state.tr.setSelection(NodeSelection.create(view.state.doc, 1)),
+      );
+    });
+    expect(box.classList.contains("is-selected")).toBe(true);
+    fireEvent.click(box.querySelector('button[data-width="25%"]')!);
+    const sel = view.state.selection;
+    expect(sel instanceof NodeSelection && sel.node.attrs.width).toBe("25%");
+    expect(
+      r.container
+        .querySelector(".z-md-image")!
+        .classList.contains("is-selected"),
+    ).toBe(true);
+  });
+
+  it("tab_moves_into_a_selected_images_size_bar", async () => {
+    const bridge = fakeBridge({
+      a: '<img src="https://x/cat.png" width="50%">\n',
+    });
+    const r = mount(bridge);
+    const view = await viewOf();
+    await waitFor(() => r.container.querySelector(".z-md-image")!);
+    act(() => {
+      view.dispatch(
+        view.state.tr.setSelection(NodeSelection.create(view.state.doc, 1)),
+      );
+    });
+    fireEvent.keyDown(view.dom, { key: "Tab" });
+    const half = r.container.querySelector('button[data-width="50%"]');
+    expect(document.activeElement).toBe(half);
+    // Arrows move between the sizes; Esc goes back to the text.
+    fireEvent.keyDown(half!, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(
+      r.container.querySelector('button[data-width="75%"]'),
+    );
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(view.state.selection).toBeInstanceOf(NodeSelection);
+  });
+
+  it("image_cant_be_resized_read_only", async () => {
+    const bridge = fakeBridge({ a: "![](https://x/cat.png)\n" });
+    const r = mount(bridge, { readOnly: true });
+    await viewOf();
+    const b = await waitFor(() =>
+      r.container.querySelector<HTMLButtonElement>(
+        '.z-md-image-sizes button[data-width="50%"]',
+      )!,
+    );
+    fireEvent.click(b);
+    await new Promise((done) => setTimeout(done, 400));
+    expect(bridge.text("a")).toBe("![](https://x/cat.png)\n");
   });
 
   it("unkeepable_note_falls_back", async () => {

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
+import { LOCAL_SRC, missingImage, showImage } from "./images";
 
 /** Text changes per Tab id, for a preview that follows typing. */
 export interface TextFeed {
@@ -36,6 +37,8 @@ export interface MarkdownPreviewProps {
   feed: TextFeed;
   /** A web or mail link was clicked: open it outside the app. */
   onOpenLink(url: string): void;
+  /** The note's path, for images beside it; absent for a Scratchpad. */
+  base?: string | null;
 }
 
 type Render = typeof import("./render");
@@ -46,6 +49,7 @@ export function MarkdownPreview({
   loadContent,
   feed,
   onOpenLink,
+  base = null,
 }: MarkdownPreviewProps) {
   const [html, setHtml] = useState<string | null>(null);
   const box = useRef<HTMLElement>(null);
@@ -77,6 +81,32 @@ export function MarkdownPreview({
       off();
     };
   }, [id, loadContent, feed]);
+
+  // Images: a local one is read now; one that can't be shown gives way to
+  // its alt text.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || !html) return;
+    const stops: (() => void)[] = [];
+    for (const img of el.querySelectorAll("img")) {
+      const local = img.getAttribute(LOCAL_SRC);
+      const fail = () =>
+        img.replaceWith(
+          missingImage(
+            img.getAttribute("alt"),
+            local ?? img.getAttribute("src"),
+          ),
+        );
+      if (local !== null) {
+        stops.push(showImage(img, local, base, fail));
+      } else if (img.getAttribute("src")) {
+        img.addEventListener("error", fail, { once: true });
+      } else {
+        fail();
+      }
+    }
+    return () => stops.forEach((stop) => stop());
+  }, [html, base]);
 
   const onClick = (e: MouseEvent) => {
     const a = (e.target as Element).closest?.("a");

@@ -33,6 +33,12 @@ replica after 31s, but the app kept a pooled connection to the old primary.
 
 > The pool never re-resolved the master. That's the real bug.
 
+![Failover timeline](img/failover.svg)
+
+<img src="img/failover.svg" alt="Failover timeline, small" width="40%">
+
+![Missing capture](img/grafana.png)
+
 \`\`\`python
 pool = redis.ConnectionPool(
     host=sentinel.discover_master("cache")[0],
@@ -282,6 +288,8 @@ const flow = JSON.stringify({
   files: {},
 });
 
+const failover = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="360" viewBox="0 0 960 360"><rect width="960" height="360" fill="#0f172a"/><g fill="none" stroke="#334155"><path d="M60 300H900M60 60V300"/></g><path d="M60 270 L200 262 L300 258 L330 90 L420 84 L470 250 L600 262 L900 266" fill="none" stroke="#60a5fa" stroke-width="4"/><circle cx="330" cy="90" r="8" fill="#f87171"/><text x="345" y="80" fill="#e2e8f0" font-family="sans-serif" font-size="20">14:02 primary down</text><text x="480" y="230" fill="#94a3b8" font-family="sans-serif" font-size="18">14:11 recovered</text></svg>`;
+
 const logo = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 32 32"><path d="M4 7h8l4 10 4-10h8L18 27h-4z" fill="#3b74ee"/></svg>`;
 
 // A two-page runbook PDF, for the PDF view. ASCII only: file_read_bytes
@@ -414,6 +422,7 @@ const pdf = (() => {
 const files: Record<string, string> = {
   [join(ROOT, "flow.excalidraw")]: flow,
   [join(ROOT, "logo.svg")]: logo,
+  [join(ROOT, "incidents\\img\\failover.svg")]: failover,
   [join(ROOT, "runbook.pdf")]: pdf,
   [join(ROOT, "incidents\\2026-11-12 redis failover.md")]: md,
   [join(ROOT, "incidents\\checkout-latency.csv")]: csv,
@@ -717,6 +726,13 @@ const handlers: Record<string, (a: Args) => unknown> = {
   file_write: (a) => {
     files[a.path as string] = a.text as string;
     return { kind: "written", fingerprint: fp(a.text as string) };
+  },
+  note_image_read: (a) => {
+    const base = (a.base as string | null) ?? "";
+    const dir = base.slice(0, base.lastIndexOf(sep));
+    const path = join(dir, (a.src as string).replace(/\//g, sep));
+    if (!(path in files)) throw { kind: "notGranted", message: "missing" };
+    return new TextEncoder().encode(files[path]).buffer;
   },
   file_read_bytes: (a) =>
     new TextEncoder().encode(files[a.path as string] ?? "").buffer,

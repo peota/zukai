@@ -17,7 +17,7 @@ import {
 } from "@milkdown/kit/core";
 import { imageSchema } from "@milkdown/kit/preset/commonmark";
 import { Slice } from "@milkdown/kit/prose/model";
-import type { Transaction } from "@milkdown/kit/prose/state";
+import { NodeSelection, type Transaction } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { $view } from "@milkdown/kit/utils";
 import type { TextBridge } from "../editor/EditorHost";
@@ -29,6 +29,7 @@ import {
 import { detectPlatform, matchShortcut } from "../app/shortcuts";
 import { deleteSelectedTable, toggleTask, toggleTaskAt } from "./commands";
 import { canKeep, richPlugins } from "./richMarkdown";
+import { missingImage, showImage } from "../markdown/images";
 import { PROGRAMMATIC, RichContext, type RichHandle } from "./richContext";
 import { RichToolbar } from "./RichToolbar";
 import { SlashMenu } from "./SlashMenu";
@@ -51,6 +52,8 @@ export interface RichEditorProps {
   fontSize: number;
   /** Ctrl+click (Cmd+click on macOS) on an http(s) or mailto link. */
   onOpenLink(href: string): void;
+  /** The note's path, for images beside it; absent for a Scratchpad. */
+  base?: string | null;
   /** The note can't be shown here: show it as Markdown, with `notice`. */
   onFallback(notice: string): void;
   /** Bump to take the keyboard back (e.g. after a popup closed). */
@@ -84,16 +87,244 @@ export interface RichSync {
 /** Wheel distance per zoom step, as in the plain editor. */
 const ZOOM_WHEEL_STEP = 100;
 
-/** Images are never loaded: their alt text stands in, as in the preview. */
-const imageAsAlt = () =>
-  $view(imageSchema.node, () => (node) => {
+/** The size bar's choices: a share of the text's width, or the image's own. */
+const SIZES = [
+  { label: "25%", width: "25%", title: "A quarter of the text width" },
+  { label: "50%", width: "50%", title: "Half the text width" },
+  { label: "75%", width: "75%", title: "Three quarters of the text width" },
+  { label: "100%", width: "100%", title: "The full text width" },
+  { label: "Original", width: "", title: "The image's own size" },
+] as const;
+
+/** The narrowest an image can be dragged, in px. */
+const MIN_IMAGE_PX = 24;
+
+/** A stored width as CSS: "300" is pixels, "50%" a share of the text. */
+const cssWidth = (w: string) => (!w ? "" : w.endsWith("%") ? w : `${w}px`);
+
+/**
+ * Images are shown as in the preview: web and data ones as they are, local
+ * ones read beside the note (`base()`); one that can't be shown gives way to
+ * its alt text. A selected image can be resized from its size bar (Tab
+ * reaches it) or by dragging its corner, unless `readOnly()`; the width goes
+ * into the note, and the image stays selected.
+ */
+const imageView = (base: () => string | null, readOnly: () => boolean) =>
+  $view(imageSchema.node, () => (initial, view, getPos) => {
+    let node = initial;
     const dom = document.createElement("span");
-    dom.className = "z-md-img";
+    dom.className = "z-md-image";
     dom.contentEditable = "false";
-    const alt = (node.attrs.alt as string | undefined) ?? "";
-    dom.textContent = alt ? `[image: ${alt}]` : "[image]";
-    return { dom, ignoreMutation: () => true };
+    let stop = () => {};
+    let controls: HTMLElement[] = [];
+    let bar: HTMLElement | null = null;
+    let readout: HTMLElement | null = null;
+    const widthOf = () => (node.attrs.width as string | undefined) ?? "";
+
+    const setWidth = (width: string) => {
+      const pos = getPos();
+      if (pos === undefined || readOnly() || width === widthOf()) return;
+      const tr = view.state.tr.setNodeMarkup(pos, undefined, {
+        ...node.attrs,
+        width,
+      });
+      // The new node replaces the old: keep it the one selected.
+      view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)));
+    };
+
+    /** The width while dragging, or a set width no preset names; else hidden. */
+    const showReadout = (px: number | null) => {
+      if (!readout) return;
+      const w = widthOf();
+      const preset = SIZES.some((s) => s.width === w);
+      const text =
+        px !== null
+          ? `${px} px`
+          : preset
+            ? ""
+            : w.endsWith("%")
+              ? w
+              : `${w} px`;
+      readout.textContent = text;
+      readout.hidden = !text;
+    };
+
+    /** A bar wider than the image sits under it rather than over it. */
+    const place = () => {
+      if (!bar || !dom.classList.contains("is-selected")) return;
+      dom.classList.remove("is-narrow");
+      const narrow = bar.offsetWidth + 12 > dom.offsetWidth;
+      dom.classList.toggle("is-narrow", narrow);
+    };
+
+    const sizeBar = () => {
+      const b = document.createElement("span");
+      b.className = "z-md-image-sizes";
+      b.setAttribute("role", "toolbar");
+      b.setAttribute("aria-label", "Image size");
+      for (const size of SIZES) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = size.label;
+        btn.title = size.title;
+        btn.dataset.width = size.width;
+        btn.tabIndex = -1;
+        // Keep the image selected.
+        btn.addEventListener("mousedown", (e) => e.preventDefault());
+        btn.addEventListener("click", () => setWidth(size.width));
+        b.append(btn);
+      }
+      readout = document.createElement("span");
+      readout.className = "z-md-image-readout";
+      readout.setAttribute("aria-live", "polite");
+      b.append(readout);
+      // Arrows move between the sizes; Esc goes back to the text.
+      b.addEventListener("keydown", (e) => {
+        const buttons = [...b.querySelectorAll("button")];
+        const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        const next =
+          e.key === "ArrowRight" || e.key === "ArrowDown"
+            ? at + 1
+            : e.key === "ArrowLeft" || e.key === "ArrowUp"
+              ? at - 1
+              : e.key === "Home"
+                ? 0
+                : e.key === "End"
+                  ? buttons.length - 1
+                  : null;
+        if (next !== null) {
+          e.preventDefault();
+          const to = buttons[(next + buttons.length) % buttons.length];
+          for (const btn of buttons) btn.tabIndex = btn === to ? 0 : -1;
+          to.focus();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          view.focus();
+        }
+      });
+      return b;
+    };
+
+    const dragHandle = () => {
+      const h = document.createElement("span");
+      h.className = "z-md-image-handle";
+      h.title = "Drag to resize";
+      h.addEventListener("pointerdown", (e) => {
+        if (readOnly() || e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const startX = e.clientX;
+        const startW = dom.getBoundingClientRect().width;
+        // The same box a percentage is a share of.
+        const max = dom.parentElement?.clientWidth || Infinity;
+        let w = Math.round(startW);
+        dom.classList.add("is-resizing");
+        showReadout(w);
+        const move = (ev: PointerEvent) => {
+          w = Math.round(
+            Math.min(max, Math.max(MIN_IMAGE_PX, startW + ev.clientX - startX)),
+          );
+          dom.style.width = `${w}px`;
+          showReadout(w);
+        };
+        const end = () => {
+          h.removeEventListener("pointermove", move);
+          h.removeEventListener("pointerup", end);
+          h.removeEventListener("pointercancel", end);
+          dom.classList.remove("is-resizing");
+          if (w !== Math.round(startW)) setWidth(String(w));
+          else sized();
+        };
+        h.setPointerCapture?.(e.pointerId);
+        h.addEventListener("pointermove", move);
+        h.addEventListener("pointerup", end);
+        h.addEventListener("pointercancel", end);
+      });
+      return h;
+    };
+
+    function sized() {
+      const width = widthOf();
+      dom.style.width = cssWidth(width);
+      dom.classList.toggle("has-width", !!width);
+      const buttons = [
+        ...dom.querySelectorAll<HTMLButtonElement>(".z-md-image-sizes button"),
+      ];
+      const pressed = buttons.find((b) => b.dataset.width === width);
+      for (const b of buttons) {
+        b.setAttribute("aria-pressed", String(b === pressed));
+      }
+      // Tab lands on the size in use, or the first.
+      const focusable = pressed ?? buttons[0];
+      if (!buttons.some((b) => b === document.activeElement)) {
+        for (const b of buttons) b.tabIndex = b === focusable ? 0 : -1;
+      }
+      showReadout(null);
+      place();
+    }
+
+    const draw = () => {
+      stop();
+      const alt = (node.attrs.alt as string | undefined) ?? "";
+      const title = (node.attrs.title as string | undefined) ?? "";
+      const img = document.createElement("img");
+      img.alt = alt;
+      if (title) img.title = title;
+      img.referrerPolicy = "no-referrer";
+      img.draggable = false;
+      img.addEventListener("load", place);
+      bar = sizeBar();
+      controls = [bar, dragHandle()];
+      dom.replaceChildren(img, ...controls);
+      sized();
+      stop = showImage(img, node.attrs.src as string, base(), () => {
+        const span = missingImage(alt, node.attrs.src as string);
+        controls = [];
+        bar = readout = null;
+        dom.style.width = "";
+        dom.classList.remove("has-width", "is-narrow");
+        dom.replaceChildren(span);
+      });
+    };
+    draw();
+    return {
+      dom,
+      update(next) {
+        if (next.type !== node.type) return false;
+        const same = (["src", "alt", "title"] as const).every(
+          (k) => next.attrs[k] === node.attrs[k],
+        );
+        node = next;
+        if (!same) draw();
+        else if (controls.length) sized();
+        return true;
+      },
+      selectNode: () => {
+        dom.classList.add("is-selected");
+        place();
+      },
+      deselectNode: () => dom.classList.remove("is-selected", "is-narrow"),
+      stopEvent: (e) =>
+        controls.some((c) => c.contains(e.target as globalThis.Node | null)),
+      ignoreMutation: () => true,
+      destroy: () => stop(),
+    };
   });
+
+/** Tab on a selected image moves into its size bar. */
+function tabIntoImage(v: EditorView): boolean {
+  const sel = v.state.selection;
+  if (!(sel instanceof NodeSelection) || sel.node.type.name !== "image") {
+    return false;
+  }
+  const dom = v.nodeDOM(sel.from) as HTMLElement | null;
+  const target = dom?.querySelector<HTMLButtonElement>(
+    '.z-md-image-sizes button[tabindex="0"]',
+  );
+  if (!target || !v.editable) return false;
+  target.focus();
+  return true;
+}
 
 const WEB_LINK = /^(https?:|mailto:)/i;
 
@@ -112,6 +343,7 @@ export function RichEditor(p: RichEditorProps) {
     onZoom: p.onZoom,
     register: p.register,
     onConflict: p.onConflict,
+    base: p.base ?? null,
   });
   useEffect(() => {
     latest.current = {
@@ -121,6 +353,7 @@ export function RichEditor(p: RichEditorProps) {
       onZoom: p.onZoom,
       register: p.register,
       onConflict: p.onConflict,
+      base: p.base ?? null,
     };
   });
 
@@ -252,12 +485,16 @@ export function RichEditor(p: RichEditorProps) {
     };
 
     /**
-     * Mod+Enter in a checklist item ticks or unticks it; Delete or
+     * Tab on a selected image moves into its size bar. Mod+Enter in a
+     * checklist item ticks or unticks it; Delete or
      * Backspace on a whole selected table removes it.
      */
     const onKeyDown = (v: EditorView, e: KeyboardEvent) => {
       const mod = mac ? e.metaKey : e.ctrlKey;
       const other = mac ? e.ctrlKey : e.metaKey;
+      if (e.key === "Tab" && !mod && !other && !e.altKey && !e.shiftKey) {
+        return tabIntoImage(v);
+      }
       if (
         (e.key === "Delete" || e.key === "Backspace") &&
         !mod &&
@@ -322,7 +559,12 @@ export function RichEditor(p: RichEditorProps) {
           }));
         })
         .use(richPlugins())
-        .use(imageAsAlt());
+        .use(
+          imageView(
+            () => latest.current.base,
+            () => latest.current.readOnly,
+          ),
+        );
       await made.create();
       if (!live) {
         await made.destroy();

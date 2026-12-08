@@ -240,6 +240,75 @@ pub async fn file_read_bytes(app: AppHandle, path: String) -> Result<Response, F
     .await
 }
 
+/// The picture formats a Markdown note may show (as the Image Kind).
+const NOTE_IMAGE_EXTS: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif", "ico",
+];
+
+/// The image a Markdown note's `src` names: a path relative to the granted
+/// note `base`, an absolute path, or a `file:` URL. Only picture files are
+/// ever read this way (by their real name, after following links), so a note
+/// can show the images beside it without the folder being granted, and can
+/// read nothing else.
+pub(crate) fn note_image_path(
+    g: &Grants,
+    base: Option<&str>,
+    src: &str,
+) -> Result<PathBuf, FileError> {
+    let src = src.trim();
+    let raw = match src.get(..7) {
+        Some(s) if s.eq_ignore_ascii_case("file://") => {
+            let rest = &src[7..];
+            // file:///C:/x → C:/x on Windows; file:///x → /x elsewhere.
+            let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+            if cfg!(windows) && rest.len() > 2 && rest.as_bytes()[2] == b':' {
+                rest[1..].to_owned()
+            } else {
+                rest.to_owned()
+            }
+        }
+        _ => src.to_owned(),
+    };
+    // A URL's query and fragment (`pic.png?raw=1`) aren't part of the file name.
+    let raw = raw.split(['?', '#']).next().unwrap_or_default();
+    let raw = percent_decode(raw);
+    if raw.is_empty() {
+        return Err(FileError::NotGranted);
+    }
+    let given = Path::new(&raw);
+    let joined = if given.is_absolute() {
+        given.to_path_buf()
+    } else {
+        let note = g.check(base.ok_or(FileError::NotGranted)?)?;
+        note.parent().ok_or(FileError::NotGranted)?.join(given)
+    };
+    if grants::win32_alias(&joined) {
+        return Err(FileError::NotGranted);
+    }
+    let real = dunce::canonicalize(&joined).map_err(|_| FileError::NotGranted)?;
+    let picture = real
+        .extension()
+        .is_some_and(|e| NOTE_IMAGE_EXTS.iter().any(|x| e.eq_ignore_ascii_case(x)));
+    if !picture {
+        return Err(FileError::NotGranted);
+    }
+    Ok(real)
+}
+
+/// The bytes of an image a Markdown note shows (see `note_image_path`).
+#[tauri::command]
+pub async fn note_image_read(
+    app: AppHandle,
+    base: Option<String>,
+    src: String,
+) -> Result<Response, FileError> {
+    blocking(app, move |g| {
+        let path = note_image_path(g, base.as_deref(), &src)?;
+        Ok(Response::new(io::read_bytes(&path)?.0))
+    })
+    .await
+}
+
 /// SPIKE: writes raw bytes to a granted File. The body is the bytes; the path
 /// comes URI-encoded in the `x-path` header.
 #[tauri::command]
@@ -475,6 +544,45 @@ mod tests {
         // A File the user opened from a dialog is granted exactly.
         g.grant(&secret).unwrap();
         assert_eq!(open_target(&g, s(&secret)).unwrap(), Some(secret.clone()));
+    }
+
+    #[test]
+    fn note_images_resolve_beside_the_note_and_only_as_pictures() {
+        let (_tmp, g, root, outside) = library();
+        fs::create_dir(root.join("img")).unwrap();
+        fs::write(root.join("img").join("my pic.png"), "p").unwrap();
+        fs::write(root.join("secret.txt"), "s").unwrap();
+        fs::write(outside.join("out.PNG"), "o").unwrap();
+        let note = root.join("note.md");
+        fs::write(&note, "# n").unwrap();
+        let note = s(&note);
+        let pic = dunce::canonicalize(root.join("img").join("my pic.png")).unwrap();
+
+        assert_eq!(
+            note_image_path(&g, Some(note), "img/my pic.png").unwrap(),
+            pic
+        );
+        assert_eq!(
+            note_image_path(&g, Some(note), "./img/my%20pic.png?raw=1#x").unwrap(),
+            pic
+        );
+        // Outside any grant, but a picture: still shown.
+        let out = dunce::canonicalize(outside.join("out.PNG")).unwrap();
+        assert_eq!(note_image_path(&g, None, s(&out)).unwrap(), out);
+        let url = format!(
+            "file:///{}",
+            s(&out).trim_start_matches('/').replace('\\', "/")
+        );
+        assert_eq!(note_image_path(&g, None, &url).unwrap(), out);
+
+        // Never anything that isn't a picture, a missing file, or a relative
+        // path without a granted note.
+        for bad in ["secret.txt", "img/none.png", ""] {
+            assert!(note_image_path(&g, Some(note), bad).is_err(), "{bad}");
+        }
+        assert!(note_image_path(&g, None, "img/my pic.png").is_err());
+        let ungranted = s(&outside.join("x.md")).to_owned();
+        assert!(note_image_path(&g, Some(&ungranted), "out.PNG").is_err());
     }
 
     /// A folder link as the path is never opened, even one that stays in the

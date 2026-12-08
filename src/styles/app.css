@@ -719,8 +719,119 @@ body {
   accent-color: var(--z-accent);
 }
 .z-md .z-md-img {
-  color: var(--z-faint);
+  color: var(--z-muted);
   font-style: italic;
+}
+/* Images fit the column, never blown past their own size. */
+.z-md img {
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+  border-radius: 4px;
+}
+.z-md .z-md-image {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  line-height: 0;
+}
+.z-md .z-md-image.has-width img {
+  width: 100%;
+}
+.z-md .z-md-image.is-selected img {
+  outline: 2px solid var(--z-accent);
+  outline-offset: 2px;
+}
+.z-md .z-md-image > .z-md-img {
+  line-height: normal;
+}
+
+/* Resizing a selected image: a size bar over its top and a corner handle. */
+.z-md-image-sizes,
+.z-md-image-handle {
+  display: none;
+}
+.z-rich
+  .ProseMirror[contenteditable="true"]
+  .z-md-image:is(.is-selected, .is-resizing)
+  .z-md-image-sizes {
+  position: absolute;
+  z-index: 2;
+  top: 6px;
+  inset-inline-start: 6px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--z-surface);
+  box-shadow: var(--z-shadow-float);
+  line-height: normal;
+  white-space: nowrap;
+}
+/* An image narrower than the bar keeps the bar under it, not over it. */
+.z-rich
+  .ProseMirror[contenteditable="true"]
+  .z-md-image.is-narrow
+  .z-md-image-sizes {
+  top: calc(100% + 8px);
+  inset-inline-start: 0;
+}
+.z-md-image-sizes button {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--z-muted);
+  font-variant-numeric: tabular-nums;
+}
+.z-md-image-sizes button:hover {
+  background: var(--z-row-hover);
+  color: var(--z-text);
+}
+/*
+ * Pressed on the rich toolbar's accent tint; text labels keep full ink
+ * (accent ink on the tint is under 4.5:1 for 12px text in dark themes).
+ */
+.z-md-image-sizes button[aria-pressed="true"] {
+  background: var(--z-accent-tint);
+  color: var(--z-text);
+  font-weight: 600;
+}
+.z-md-image-readout {
+  padding: 0 6px 0 8px;
+  border-inline-start: 1px solid var(--z-hairline);
+  margin-inline-start: 2px;
+  font-size: 12px;
+  color: var(--z-muted);
+  font-variant-numeric: tabular-nums;
+}
+.z-md-image-readout[hidden] {
+  display: none;
+}
+/* The handle sits on the selection outline's corner; accent only when selected. */
+.z-rich
+  .ProseMirror[contenteditable="true"]
+  .z-md-image:is(:hover, .is-selected, .is-resizing)
+  .z-md-image-handle {
+  position: absolute;
+  right: -10px;
+  bottom: -10px;
+  display: block;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--z-editor);
+  border-radius: 2px;
+  background: var(--z-faint);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.z-rich
+  .ProseMirror[contenteditable="true"]
+  .z-md-image:is(.is-selected, .is-resizing)
+  .z-md-image-handle {
+  background: var(--z-accent);
 }
 
 /* The rich editor: the preview's look (.z-md), editable. */
