@@ -24,7 +24,8 @@ export function radioArrowKey<T extends string>(
   );
   const i = (at + step + options.length) % options.length;
   onChange(options[i].id);
-  const radios = e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]');
+  const radios =
+    e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]');
   radios[i]?.focus();
 }
 
