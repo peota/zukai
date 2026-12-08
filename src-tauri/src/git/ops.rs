@@ -84,12 +84,31 @@ pub fn pull(git: &Git, dir: &Path) -> Result<(), GitError> {
             "there are uncommitted changes",
         ));
     }
+    pull_rebase(git, dir)
+}
+
+/// `pull --rebase` on a clean tree, a conflict reporting how many files.
+fn pull_rebase(git: &Git, dir: &Path) -> Result<(), GitError> {
     net(git, dir, &["pull", "--rebase", "--no-autostash"], NET).map_err(|mut e| {
         if e.kind == GitKind::Conflict {
             e.conflicts = read_porcelain(git, dir).ok().map(|p| p.conflicts);
         }
         e
     })
+}
+
+/// Push; when the remote has newer commits, rebase onto them and push
+/// again, so Commit & push syncs both ways. A conflict stops mid-rebase, as
+/// a Pull's does. `clean`: the tree has nothing uncommitted (git won't
+/// rebase over it, so a dirty push keeps its rejection).
+fn push_or_sync(git: &Git, dir: &Path, s: &RepoStatus, clean: bool) -> Result<(), GitError> {
+    match push_branch(git, dir, s) {
+        Err(e) if e.kind == GitKind::Rejected && s.upstream && clean => {
+            pull_rebase(git, dir)?;
+            push_branch(git, dir, s)
+        }
+        r => r,
+    }
 }
 
 /// Stages everything and reports whether anything is staged. `diff --cached`
@@ -109,7 +128,8 @@ pub fn commit_push(git: &Git, dir: &Path, message: &str) -> Result<(), GitError>
     }
     // With no commit at all there is nothing to push.
     if s.origin && (committed || !s.head.is_empty()) {
-        push_branch(git, dir, &s).map_err(|mut e| {
+        // Everything was just committed: the tree is clean.
+        push_or_sync(git, dir, &s, true).map_err(|mut e| {
             e.committed = committed;
             e
         })?;
@@ -126,7 +146,7 @@ pub fn push(git: &Git, dir: &Path) -> Result<(), GitError> {
             "No remote is set up for this folder.",
         ));
     }
-    push_branch(git, dir, &s)
+    push_or_sync(git, dir, &s, !s.dirty)
 }
 
 pub fn setup(git: &Git, dir: &Path, url: &str) -> Result<(), GitError> {
@@ -239,17 +259,63 @@ mod tests {
     }
 
     #[test]
-    fn commit_push_reports_committed_when_push_rejected() {
+    fn commit_push_syncs_when_the_remote_moved_on() {
         let (_t, work, _bare, other) = trio();
         std::fs::write(other.join("o.md"), "o\n").unwrap();
         testutil::git(&other, &["add", "."]);
         testutil::git(&other, &["commit", "-m", "other"]);
         testutil::git(&other, &["push"]);
         std::fs::write(work.join("w.md"), "w\n").unwrap();
-        let e = commit_push(&g(), &work, "mine").unwrap_err();
-        assert_eq!(e.kind, GitKind::Rejected);
-        assert!(e.committed);
+        commit_push(&g(), &work, "mine").unwrap();
+        assert!(work.join("o.md").exists());
         assert_eq!(last_subject(&work), "mine");
+        let s = status(&work);
+        assert_eq!((s.ahead, s.behind), (0, 0));
+        testutil::git(&other, &["pull"]);
+        assert!(other.join("w.md").exists());
+    }
+
+    #[test]
+    fn commit_push_conflict_stops_mid_rebase_with_the_commit_kept() {
+        let (_t, work, _bare, other) = trio();
+        std::fs::write(other.join("a.md"), "theirs\n").unwrap();
+        testutil::git(&other, &["commit", "-am", "theirs"]);
+        testutil::git(&other, &["push"]);
+        std::fs::write(work.join("a.md"), "mine\n").unwrap();
+        let e = commit_push(&g(), &work, "mine").unwrap_err();
+        assert_eq!(e.kind, GitKind::Conflict);
+        assert!(e.committed);
+        assert_eq!(e.conflicts, Some(1));
+        assert_eq!(status(&work).state, RepoState::Rebasing);
+    }
+
+    #[test]
+    fn push_rebases_onto_a_moved_remote_when_clean() {
+        let (_t, work, _bare, other) = trio();
+        std::fs::write(other.join("o.md"), "o\n").unwrap();
+        testutil::git(&other, &["add", "."]);
+        testutil::git(&other, &["commit", "-m", "other"]);
+        testutil::git(&other, &["push"]);
+        std::fs::write(work.join("w.md"), "w\n").unwrap();
+        testutil::git(&work, &["add", "."]);
+        testutil::git(&work, &["commit", "-m", "mine"]);
+        push(&g(), &work).unwrap();
+        assert!(work.join("o.md").exists());
+        assert_eq!(status(&work).ahead, 0);
+    }
+
+    #[test]
+    fn push_with_uncommitted_changes_keeps_its_rejection() {
+        let (_t, work, _bare, other) = trio();
+        std::fs::write(other.join("o.md"), "o\n").unwrap();
+        testutil::git(&other, &["add", "."]);
+        testutil::git(&other, &["commit", "-m", "other"]);
+        testutil::git(&other, &["push"]);
+        std::fs::write(work.join("w.md"), "w\n").unwrap();
+        testutil::git(&work, &["add", "."]);
+        testutil::git(&work, &["commit", "-m", "mine"]);
+        std::fs::write(work.join("dirty.md"), "d\n").unwrap();
+        assert_eq!(push(&g(), &work).unwrap_err().kind, GitKind::Rejected);
     }
 
     #[test]

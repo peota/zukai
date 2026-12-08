@@ -38,6 +38,8 @@ export interface ChangesListProps {
   folder: string;
   /** Undefined before the first answer. */
   changes: Change[] | undefined;
+  /** The open diff Tab's path in this folder: its row is marked. */
+  active?: string | null;
   onOpenDiff(target: DiffTarget): void;
   /** Absolute paths. */
   onOpenFile(path: string): void;
@@ -58,12 +60,14 @@ function target(folder: string, c: Change): DiffTarget {
 }
 
 /**
- * CHANGES: one row per changed file against the last commit, sorted by path.
- * A row opens its diff; its menu opens the file or copies its path.
+ * CHANGES: one row per changed file against the last commit, conflicts first,
+ * then by path. A row opens its diff; its menu opens the file or copies its
+ * path. The open diff's row takes the selected fill.
  */
 export function ChangesList({
   folder,
   changes,
+  active = null,
   onOpenDiff,
   onOpenFile,
   onCopyPath,
@@ -84,8 +88,11 @@ export function ChangesList({
   }, []);
 
   const sorted = changes
-    ? [...changes].sort((a, b) =>
-        a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+    ? [...changes].sort(
+        (a, b) =>
+          Number(b.status === "conflicted") -
+            Number(a.status === "conflicted") ||
+          (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
       )
     : undefined;
   const shown = sorted?.slice(0, MAX_ROWS) ?? [];
@@ -132,12 +139,16 @@ export function ChangesList({
             {shown.map((c) => {
               const { name, parent } = split(c.path);
               const where = c.oldPath ? `${c.oldPath} → ${c.path}` : c.path;
+              // A rename within its folder reads "old → new" in the row.
+              const was = c.oldPath ? split(c.oldPath).name : null;
+              const open = c.path === active;
               return (
                 <li
                   key={c.path}
                   role="option"
                   aria-label={`${NAME[c.status]}: ${where}`}
-                  aria-selected={c.path === stop}
+                  aria-selected={open}
+                  aria-current={open || undefined}
                   data-path={c.path}
                   title={where}
                   tabIndex={c.path === stop ? 0 : -1}
@@ -156,6 +167,13 @@ export function ChangesList({
                           ? li.nextElementSibling
                           : li.previousElementSibling;
                       (next as HTMLElement | null)?.focus();
+                    } else if (e.key === "Home" || e.key === "End") {
+                      const ul = li.parentElement;
+                      const to =
+                        e.key === "Home"
+                          ? ul?.firstElementChild
+                          : ul?.lastElementChild;
+                      (to as HTMLElement | null)?.focus();
                     } else {
                       return;
                     }
@@ -174,7 +192,10 @@ export function ChangesList({
                       showMenu(c, e.clientX, e.clientY, li);
                     }
                   }}
-                  className="flex h-7 cursor-default items-center gap-2 rounded-[6px] pr-2 pl-2 whitespace-nowrap outline-none hover:bg-row-hover focus-visible:shadow-[inset_0_0_0_1px_var(--z-focus)]"
+                  className={
+                    "flex h-7 cursor-default items-center gap-2 rounded-[6px] pr-2 pl-2 whitespace-nowrap outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--z-focus)] " +
+                    (open ? "bg-row-sel" : "hover:bg-row-hover")
+                  }
                 >
                   <Icon
                     name={fileIcon(name)}
@@ -188,24 +209,32 @@ export function ChangesList({
                       "min-w-0 shrink truncate " +
                       INK[c.status] +
                       (c.status === "deleted"
-                        ? " line-through decoration-1 opacity-90"
+                        ? " line-through decoration-1"
                         : "")
                     }
                   >
-                    {name}
+                    {was && was !== name ? (
+                      <>
+                        {was}
+                        <span className="text-faint"> → </span>
+                        {name}
+                      </>
+                    ) : (
+                      name
+                    )}
                   </span>
                   {parent && (
                     // Truncated from the left: the nearest folders stay
                     // visible. Never a sliver; in a narrow panel the
                     // tooltip has it.
-                    <span className="min-w-14 flex-1 truncate text-left text-ui-sm text-faint [direction:rtl] @max-[300px]:hidden">
+                    <span className="min-w-14 flex-1 truncate text-left text-ui-sm text-faint [direction:rtl] @max-[220px]:hidden">
                       <bdi>{parent}</bdi>
                     </span>
                   )}
                   <span
                     aria-hidden="true"
                     className={
-                      "ml-auto w-3 shrink-0 text-center text-ui-sm font-semibold " +
+                      "ml-auto w-3.5 shrink-0 text-center text-ui-sm font-semibold " +
                       INK[c.status]
                     }
                   >

@@ -5,6 +5,7 @@ import { Icon, type IconName } from "../icons";
 export const NO_REMOTE = "No remote set up for this folder";
 export const REBASE_FIRST = "Finish the rebase in a terminal first";
 export const PUSH_FIRST = "Push first to connect this folder to its remote.";
+export const COMMIT_FIRST = "Commit first, then pull (Commit & sync does both)";
 
 export interface ButtonRule {
   title: string;
@@ -12,6 +13,19 @@ export interface ButtonRule {
   disabled: boolean;
   /** Looks disabled and ignores clicks, but keeps its tooltip. */
   inert: boolean;
+}
+
+/**
+ * What the commit button does and says: a commit with changes, a push of
+ * unpushed commits without, and with "sync" when the remote is ahead (the
+ * push rebases onto it first).
+ */
+export function commitLabel(status: RepoStatus): string {
+  if (!status.origin) return "Commit";
+  // Mid-rebase the counts aren't the branch's.
+  const sync = status.upstream && status.behind > 0 && status.state === "none";
+  if (!status.dirty && status.ahead > 0) return sync ? "Sync" : "Push";
+  return sync ? "Commit & sync" : "Commit & push";
 }
 
 /**
@@ -36,9 +50,12 @@ export function syncRules(
           ? NO_REMOTE
           : !status.upstream
             ? PUSH_FIRST
-            : "Pull",
+            : status.dirty
+              ? COMMIT_FIRST
+              : "Pull",
       disabled: busy || noOrigin || !status.upstream,
-      inert: false,
+      // Git won't pull over uncommitted changes: say so instead of failing.
+      inert: status.dirty,
     },
     commit: {
       title: inProgress
@@ -64,11 +81,13 @@ export function syncRules(
 }
 
 const BASE =
-  "relative flex size-6 shrink-0 items-center justify-center rounded-[5px] text-faint hover:bg-row-hover hover:text-muted aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-faint disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-faint";
+  "relative flex h-6 min-w-6 shrink-0 items-center justify-center rounded-[5px] text-faint hover:bg-row-hover hover:text-muted aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-faint";
 
 /**
  * A 24px git icon button that spins while its op runs and shows a check for
- * a moment after.
+ * a moment after. `count` (commits to pull or push) sits inside it, so each
+ * number reads with its action. Unavailable, it stays focusable
+ * (aria-disabled): an op finishing never drops the keyboard.
  */
 export function GitButton({
   label,
@@ -77,6 +96,7 @@ export function GitButton({
   running,
   justDone,
   rule,
+  count = 0,
   onClick,
 }: {
   label: string;
@@ -85,21 +105,24 @@ export function GitButton({
   running: GitOp | null;
   justDone: GitOp | null;
   rule: ButtonRule;
+  count?: number;
   onClick(): void;
 }) {
   const spinning = running === op;
   const done = !spinning && justDone === op;
+  const off = rule.disabled || rule.inert;
+  const commits = `${count} ${count === 1 ? "commit" : "commits"}`;
   return (
     <button
       type="button"
-      aria-label={label}
-      title={rule.title}
-      disabled={rule.disabled}
-      aria-disabled={rule.inert || undefined}
+      aria-label={count > 0 ? `${label} (${commits})` : label}
+      title={count > 0 && !off ? `${rule.title} ${commits}` : rule.title}
+      aria-disabled={off || undefined}
+      aria-busy={spinning || undefined}
       onClick={() => {
-        if (!rule.inert) onClick();
+        if (!off) onClick();
       }}
-      className={BASE}
+      className={BASE + (count > 0 ? " gap-0.5 px-1" : "")}
     >
       {spinning ? (
         <Icon
@@ -110,6 +133,11 @@ export function GitButton({
         <Icon name="check" className="text-accent" />
       ) : (
         <Icon name={icon} />
+      )}
+      {count > 0 && (
+        <span aria-hidden="true" className="text-ui-sm tabular-nums">
+          {count}
+        </span>
       )}
     </button>
   );

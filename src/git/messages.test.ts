@@ -20,7 +20,7 @@ describe("defaultCommitMessage", () => {
 
 describe("errorCopy", () => {
   it.each([
-    ["rejected", "The remote has newer changes. Pull first, then push."],
+    ["rejected", "The remote has newer changes. Commit yours, then sync."],
     [
       "repo_unreachable",
       "Couldn't reach that repo. Check the URL and your git credentials.",
@@ -60,8 +60,12 @@ describe("errorCopy", () => {
   });
 
   it("prefixes when committed", () => {
-    expect(errorCopy(err("rejected", { committed: true }))).toBe(
-      "Committed. Push failed: The remote has newer changes. Pull first, then push.",
+    expect(errorCopy(err("network", { committed: true }))).toBe(
+      "Committed. Push failed: Couldn't reach the remote. Check your connection.",
+    );
+    // Commit & sync's pull stopped on a conflict: the commit is kept.
+    expect(errorCopy(err("conflict", { committed: true, conflicts: 1 }))).toBe(
+      "Committed. Pull stopped: 1 file conflicts. Finish it in a terminal (git rebase --continue or --abort).",
     );
   });
 });

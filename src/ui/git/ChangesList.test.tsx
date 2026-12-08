@@ -5,13 +5,17 @@ import { ChangesList } from "./ChangesList";
 
 const FOLDER = "C:\\Lib";
 
-function setup(changes: Change[] | undefined) {
+function setup(
+  changes: Change[] | undefined,
+  over: { active?: string | null } = {},
+) {
   const p = {
     folder: FOLDER,
     changes,
     onOpenDiff: vi.fn(),
     onOpenFile: vi.fn(),
     onCopyPath: vi.fn(),
+    ...over,
   };
   render(<ChangesList {...p} />);
   return p;
@@ -115,7 +119,27 @@ describe("ChangesList", () => {
     expect(stops()).toEqual([-1, 0, -1]);
     fireEvent.click(rows()[2]);
     expect(stops()).toEqual([-1, -1, 0]);
-    expect(rows()[2].getAttribute("aria-selected")).toBe("true");
+    // Home and End jump to the ends.
+    fireEvent.keyDown(rows()[2], { key: "Home" });
+    expect(document.activeElement).toBe(rows()[0]);
+    fireEvent.keyDown(rows()[0], { key: "End" });
+    expect(document.activeElement).toBe(rows()[2]);
+  });
+
+  it("marks the open diff's row and lists conflicts first", () => {
+    setup(
+      [
+        { path: "a.md", status: "added" },
+        { path: "b.md", status: "modified" },
+        { path: "z.md", status: "conflicted" },
+      ],
+      { active: "b.md" },
+    );
+    expect(rows().map((r) => r.dataset.path)).toEqual(["z.md", "a.md", "b.md"]);
+    const open = rows()[2];
+    expect(open.getAttribute("aria-selected")).toBe("true");
+    expect(open.className).toContain("bg-row-sel");
+    expect(rows()[1].getAttribute("aria-selected")).toBe("false");
   });
 
   it("shows the first 500 rows, then how many more", () => {
@@ -139,7 +163,12 @@ describe("ChangesList", () => {
     const ink = ["conflicted", "modified", "added", "deleted", "renamed"];
     rows().forEach((li, i) => {
       const letter = within(li).getByText("UMADR"[i]);
-      const name = within(li).getByText("abcde"[i] + ".md");
+      const name = within(li).getByText((_, el) =>
+        Boolean(
+          el?.matches("span.min-w-0") &&
+          el.textContent?.endsWith("abcde"[i] + ".md"),
+        ),
+      );
       expect(letter.className).toContain(`text-git-${ink[i]}`);
       expect(name.className).toContain(`text-git-${ink[i]}`);
     });

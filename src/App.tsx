@@ -1013,6 +1013,9 @@ export default function App() {
               unsavedUnder={w.unsavedUnder}
               onSaveAll={() => void w.saveAll()}
               onOpenDiff={w.openDiff}
+              activeDiff={activeTab?.diff ?? null}
+              onFocusEditor={refocus}
+              onOpenTerminal={(folder) => openTerminal(folder)}
               onOpenFile={(path) => void w.openPaths([path]).then(refocus)}
               onCopyPath={lib.copyPath}
               onAddFromGit={() => {
