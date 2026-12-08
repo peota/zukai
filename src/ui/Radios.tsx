@@ -1,4 +1,34 @@
 /**
+ * The arrow keys in a radio group: choose the next or previous option
+ * (wrapping) and move focus to it. For a `role="radiogroup"` whose radios
+ * are its `[role="radio"]` descendants, in `options` order.
+ */
+export function radioArrowKey<T extends string>(
+  e: React.KeyboardEvent<HTMLElement>,
+  options: readonly { id: T }[],
+  value: T,
+  onChange: (v: T) => void,
+) {
+  const step =
+    e.key === "ArrowRight" || e.key === "ArrowDown"
+      ? 1
+      : e.key === "ArrowLeft" || e.key === "ArrowUp"
+        ? -1
+        : 0;
+  if (!step) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const at = Math.max(
+    0,
+    options.findIndex((o) => o.id === value),
+  );
+  const i = (at + step + options.length) % options.length;
+  onChange(options[i].id);
+  const radios = e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]');
+  radios[i]?.focus();
+}
+
+/**
  * A row of chips, one of them chosen: the status bar's switches (Rich or
  * Markdown, Edit, Split or Preview) and a diff Tab's layout. One stop in the
  * Tab order (the chosen chip); the arrow keys choose another. A click
@@ -17,25 +47,9 @@ export function Radios<T extends string>({
   options: { id: T; label: string }[];
   onChange(v: T): void;
 }) {
-  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const step =
-      e.key === "ArrowRight" || e.key === "ArrowDown"
-        ? 1
-        : e.key === "ArrowLeft" || e.key === "ArrowUp"
-          ? -1
-          : 0;
-    if (!step) return;
-    e.preventDefault();
-    const at = options.findIndex((o) => o.id === value);
-    const next = options[(at + step + options.length) % options.length];
-    onChange(next.id);
-    const buttons =
-      e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]');
-    buttons[options.indexOf(next)]?.focus();
-  };
   return (
     <div
-      onKeyDown={onKeyDown}
+      onKeyDown={(e) => radioArrowKey(e, options, value, onChange)}
       role="radiogroup"
       aria-label={label}
       title={hint ? `${label} (${hint})` : label}
