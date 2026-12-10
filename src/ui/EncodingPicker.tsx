@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check } from "lucide-react";
+import { IconCheck } from "@tabler/icons-react";
 import type { KeyboardEvent } from "react";
 import { COMMON_ENCODINGS, encodingName } from "./encodings";
 
@@ -96,7 +96,7 @@ export function EncodingPicker({
             {encodingName(l)}
             {l === current && (
               <span className="ml-auto text-accent" aria-hidden>
-                <Check size={15} strokeWidth={2} />
+                <IconCheck size={15} stroke={2} />
               </span>
             )}
           </li>

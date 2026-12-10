@@ -20,8 +20,14 @@ import type {
   Settings,
   ThemePref,
 } from "../model/settings";
-import { Info, Keyboard, Palette, PenLine, FolderOpen } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import {
+  IconFolderOpen,
+  IconInfoCircle,
+  IconKeyboard,
+  IconPalette,
+  IconPencil,
+} from "@tabler/icons-react";
+import type { Icon as TablerIcon } from "@tabler/icons-react";
 import { Group, ROW_BUTTON, Row, STEP_BUTTON } from "./settingsRows";
 import { radioArrowKey } from "./Radios";
 import { useColorScheme } from "./useColorScheme";
@@ -51,12 +57,12 @@ export interface SettingsDialogProps {
 
 export type Section = "appearance" | "editor" | "files" | "shortcuts" | "about";
 
-const SECTIONS: { id: Section; label: string; icon: LucideIcon }[] = [
-  { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "editor", label: "Editor", icon: PenLine },
-  { id: "files", label: "Files", icon: FolderOpen },
-  { id: "shortcuts", label: "Keyboard shortcuts", icon: Keyboard },
-  { id: "about", label: "About", icon: Info },
+const SECTIONS: { id: Section; label: string; icon: TablerIcon }[] = [
+  { id: "appearance", label: "Appearance", icon: IconPalette },
+  { id: "editor", label: "Editor", icon: IconPencil },
+  { id: "files", label: "Files", icon: IconFolderOpen },
+  { id: "shortcuts", label: "Keyboard shortcuts", icon: IconKeyboard },
+  { id: "about", label: "About", icon: IconInfoCircle },
 ];
 
 const THEMES: { id: ThemePref; label: string }[] = [
@@ -251,7 +257,7 @@ function SectionTab({
   children,
 }: {
   id: Section;
-  icon: LucideIcon;
+  icon: TablerIcon;
   selected: boolean;
   onSelect(): void;
   /** Marks a section that needs a look (an update to install). */
@@ -276,7 +282,7 @@ function SectionTab({
     >
       <I
         size={16}
-        strokeWidth={1.6}
+        stroke={1.6}
         aria-hidden="true"
         className={"shrink-0 " + (selected ? "text-accent" : "")}
       />

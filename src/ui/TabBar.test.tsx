@@ -111,7 +111,7 @@ describe("TabBar", () => {
     setup([{ id: "d", title: "a.md", active: true, kind: "diff" }]);
     const tab = screen.getByRole("tab");
     expect(tab).toHaveAttribute("title", "Changes since last commit");
-    expect(tab.querySelector("svg.lucide-git-compare")).not.toBeNull();
+    expect(tab.querySelector("svg.tabler-icon-git-compare")).not.toBeNull();
   });
 
   it("a pinned unsaved Tab leads with the pin and ends with the dot", () => {

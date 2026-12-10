@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { TriangleAlert } from "lucide-react";
+import { IconAlertTriangle } from "@tabler/icons-react";
 import type { TabState } from "../model/types";
 import { baseName } from "../files/paths";
 import { isExecPath, isViewerKind } from "../model/kinds";
@@ -146,9 +146,9 @@ export function Bar({
       className={`z-fade-in flex shrink-0 select-none items-center gap-3 border-b border-hairline px-4 py-2 text-ui ${KIND_CLASS[kind]}`}
     >
       {kind === "warn" && (
-        <TriangleAlert
+        <IconAlertTriangle
           size={16}
-          strokeWidth={1.8}
+          stroke={1.8}
           aria-hidden="true"
           className="shrink-0"
         />
