@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import { isInTable } from "@milkdown/kit/prose/tables";
-import { ChevronDown } from "lucide-react";
+import { IconChevronDown } from "@tabler/icons-react";
 import { Icon } from "../ui/icons";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { canTable, table, type TableAction } from "./commands";
@@ -68,7 +68,7 @@ export function TableControls() {
       >
         <Icon name="insertTable" size={15} />
         <span>Table</span>
-        <ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" />
+        <IconChevronDown size={14} stroke={1.8} aria-hidden="true" />
       </button>
       {at && !readOnly && (
         <Menu

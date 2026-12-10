@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, ChevronRight } from "lucide-react";
+import { IconCheck, IconChevronRight } from "@tabler/icons-react";
 import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
 
 export interface MenuItem {
@@ -254,7 +254,7 @@ function MenuList({
             </span>
             {item.checked && (
               <span className="self-center text-accent" aria-hidden>
-                <Check size={15} strokeWidth={2} />
+                <IconCheck size={15} stroke={2} />
               </span>
             )}
             {item.trailing && (
@@ -267,7 +267,7 @@ function MenuList({
             )}
             {item.submenu && (
               <span className="self-center text-faint" aria-hidden>
-                <ChevronRight size={15} strokeWidth={1.8} />
+                <IconChevronRight size={15} stroke={1.8} />
               </span>
             )}
           </div>

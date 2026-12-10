@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { IconX } from "@tabler/icons-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TextBridge } from "../editor/EditorHost";
 import type { TableInfo, TableUnreadable, TabState } from "../model/types";
@@ -305,7 +305,7 @@ export default function TableHost(p: TableHostProps) {
               }}
               className="flex size-6 shrink-0 items-center justify-center rounded-[5px] text-faint hover:bg-row-hover hover:text-text"
             >
-              <X size={14} strokeWidth={2} aria-hidden />
+              <IconX size={14} stroke={2} aria-hidden />
             </button>
           )}
         </div>

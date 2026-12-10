@@ -1,69 +1,69 @@
 import {
-  ArrowDown,
-  ArrowUp,
-  Bot,
-  Check,
-  Bold,
-  Braces,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Code,
-  File,
-  FileCode,
-  FilePlus,
-  FileText,
-  Folder,
-  FolderOpen,
-  FolderPlus,
-  Heading1,
-  Heading2,
-  Heading3,
-  Image,
-  Italic,
-  Link,
-  List,
-  ListChecks,
-  ListOrdered,
-  type LucideIcon,
-  Minus,
-  Database,
-  SquareTerminal,
-  MoreHorizontal,
-  ChevronsDownUp,
-  NotebookPen,
-  PanelBottom,
-  PanelLeft,
-  PanelRight,
-  PenTool,
-  Pilcrow,
-  Pin,
-  Plus,
-  Search,
-  Settings,
-  SquareCode,
-  Strikethrough,
-  Table,
-  TextQuote,
-  Trash2,
-  X,
-  FileSpreadsheet,
-  GitBranch,
-  ArrowDownToLine,
-  ArrowUpFromLine,
-  GitCompare,
-  ExternalLink,
-  Loader2,
-  MousePointer2,
-  Highlighter,
-  PenLine,
-  Type,
-  Undo2,
-  Redo2,
-} from "lucide-react";
+  IconArrowBackUp,
+  IconArrowBarToDown,
+  IconArrowBarUp,
+  IconArrowDown,
+  IconArrowForwardUp,
+  IconArrowUp,
+  IconBallpen,
+  IconBlockquote,
+  IconBold,
+  IconBraces,
+  IconCheck,
+  IconChevronDown,
+  IconChevronLeft,
+  IconChevronRight,
+  IconCode,
+  IconDatabase,
+  IconDots,
+  IconExternalLink,
+  IconFile,
+  IconFileCode,
+  IconFilePlus,
+  IconFileSpreadsheet,
+  IconFileText,
+  IconFold,
+  IconFolder,
+  IconFolderOpen,
+  IconFolderPlus,
+  IconGitBranch,
+  IconGitCompare,
+  IconH1,
+  IconH2,
+  IconH3,
+  IconHighlight,
+  IconItalic,
+  IconLayoutBottombar,
+  IconLayoutSidebar,
+  IconLayoutSidebarRight,
+  IconLink,
+  IconList,
+  IconListCheck,
+  IconListNumbers,
+  IconLoader2,
+  IconMinus,
+  IconNotebook,
+  IconPencil,
+  IconPhoto,
+  IconPilcrow,
+  IconPin,
+  IconPlus,
+  IconPointer,
+  IconRobot,
+  IconSearch,
+  IconSettings,
+  IconSourceCode,
+  IconStrikethrough,
+  IconTable,
+  IconTerminal2,
+  IconTrash,
+  IconTypography,
+  IconX,
+  type Icon as TablerIcon,
+} from "@tabler/icons-react";
 import { CANVAS_EXT, IMAGE_EXTS, PDF_EXT } from "../model/kinds";
 
-/** The app's line icons (Lucide, one stroke weight throughout). */
+/** The app's line icons (Tabler, one stroke weight throughout). */
 export type IconName =
   | "agent"
   | "arrowDown"
@@ -174,67 +174,67 @@ export function fileIcon(name: string): IconName {
   return TEXT_EXTS.includes(ext) ? "text" : "other";
 }
 
-const ICONS: Record<IconName, LucideIcon> = {
-  agent: Bot,
-  arrowDown: ArrowDown,
-  arrowUp: ArrowUp,
-  check: Check,
-  folder: Folder,
-  folderOpen: FolderOpen,
-  markdown: FileText,
-  canvas: PenTool,
-  image: Image,
-  pdf: FileText,
-  data: Braces,
-  table: FileSpreadsheet,
-  code: FileCode,
-  text: FileText,
-  other: File,
-  scratchpad: NotebookPen,
-  link: Link,
-  pin: Pin,
-  close: X,
-  plus: Plus,
-  minus: Minus,
-  shell: SquareTerminal,
-  database: Database,
-  more: MoreHorizontal,
-  search: Search,
-  settings: Settings,
-  sidebar: PanelLeft,
-  trash: Trash2,
-  panelBottom: PanelBottom,
-  panelRight: PanelRight,
-  chevronDown: ChevronDown,
-  chevronLeft: ChevronLeft,
-  chevronRight: ChevronRight,
-  paragraph: Pilcrow,
-  h1: Heading1,
-  h2: Heading2,
-  h3: Heading3,
-  bold: Bold,
-  italic: Italic,
-  strike: Strikethrough,
-  inlineCode: Code,
-  codeBlock: SquareCode,
-  bulletList: List,
-  numberedList: ListOrdered,
-  checklist: ListChecks,
-  quote: TextQuote,
-  insertTable: Table,
-  rule: Minus,
-  gitBranch: GitBranch,
-  gitPull: ArrowDownToLine,
-  gitPush: ArrowUpFromLine,
-  gitCompare: GitCompare,
-  externalLink: ExternalLink,
-  spinner: Loader2,
-  pointer: MousePointer2,
-  highlighter: Highlighter,
-  pen: PenLine,
-  textTool: Type,
-  undo: Undo2,
-  redo: Redo2,
+const ICONS: Record<IconName, TablerIcon> = {
+  agent: IconRobot,
+  arrowDown: IconArrowDown,
+  arrowUp: IconArrowUp,
+  check: IconCheck,
+  folder: IconFolder,
+  folderOpen: IconFolderOpen,
+  markdown: IconFileText,
+  canvas: IconBallpen,
+  image: IconPhoto,
+  pdf: IconFileText,
+  data: IconBraces,
+  table: IconFileSpreadsheet,
+  code: IconFileCode,
+  text: IconFileText,
+  other: IconFile,
+  scratchpad: IconNotebook,
+  link: IconLink,
+  pin: IconPin,
+  close: IconX,
+  plus: IconPlus,
+  minus: IconMinus,
+  shell: IconTerminal2,
+  database: IconDatabase,
+  more: IconDots,
+  search: IconSearch,
+  settings: IconSettings,
+  sidebar: IconLayoutSidebar,
+  trash: IconTrash,
+  panelBottom: IconLayoutBottombar,
+  panelRight: IconLayoutSidebarRight,
+  chevronDown: IconChevronDown,
+  chevronLeft: IconChevronLeft,
+  chevronRight: IconChevronRight,
+  paragraph: IconPilcrow,
+  h1: IconH1,
+  h2: IconH2,
+  h3: IconH3,
+  bold: IconBold,
+  italic: IconItalic,
+  strike: IconStrikethrough,
+  inlineCode: IconCode,
+  codeBlock: IconSourceCode,
+  bulletList: IconList,
+  numberedList: IconListNumbers,
+  checklist: IconListCheck,
+  quote: IconBlockquote,
+  insertTable: IconTable,
+  rule: IconMinus,
+  gitBranch: IconGitBranch,
+  gitPull: IconArrowBarToDown,
+  gitPush: IconArrowBarUp,
+  gitCompare: IconGitCompare,
+  externalLink: IconExternalLink,
+  spinner: IconLoader2,
+  pointer: IconPointer,
+  highlighter: IconHighlight,
+  pen: IconPencil,
+  textTool: IconTypography,
+  undo: IconArrowBackUp,
+  redo: IconArrowForwardUp,
 };
 
 export function Icon({
@@ -253,8 +253,8 @@ export function Icon({
     <C
       data-icon={name}
       size={size}
-      strokeWidth={strokeWidth}
-      absoluteStrokeWidth={size < 16}
+      // Below 16px keep the stroke's on-screen width (Lucide's absoluteStrokeWidth).
+      stroke={size < 16 ? (strokeWidth * 24) / size : strokeWidth}
       aria-hidden="true"
       className={"shrink-0 " + className}
     />
@@ -264,9 +264,9 @@ export function Icon({
 /** A folder's disclosure arrow; rotates when open. */
 export function Chevron({ open }: { open: boolean }) {
   return (
-    <ChevronRight
+    <IconChevronRight
       size={14}
-      strokeWidth={2}
+      stroke={2}
       aria-hidden="true"
       className={
         "shrink-0 transition-transform duration-150 ease-out " +
@@ -277,26 +277,26 @@ export function Chevron({ open }: { open: boolean }) {
 }
 
 export function PlusIcon() {
-  return <Plus size={15} strokeWidth={1.8} aria-hidden="true" />;
+  return <IconPlus size={15} stroke={1.8} aria-hidden="true" />;
 }
 
 /** The Library heading's quick actions: New file, New folder, New canvas. */
 export function NewFileIcon() {
-  return <FilePlus size={15} strokeWidth={1.8} aria-hidden="true" />;
+  return <IconFilePlus size={15} stroke={1.8} aria-hidden="true" />;
 }
 
 export function NewFolderIcon() {
-  return <FolderPlus size={15} strokeWidth={1.8} aria-hidden="true" />;
+  return <IconFolderPlus size={15} stroke={1.8} aria-hidden="true" />;
 }
 
 /** A Canvas's pen with a small + at its lower right, like the two above. */
 export function NewCanvasIcon() {
   return (
     <span aria-hidden="true" className="relative inline-flex size-[15px]">
-      <PenTool size={13} strokeWidth={1.8} />
-      <Plus
+      <IconBallpen size={13} stroke={1.8} />
+      <IconPlus
         size={9}
-        strokeWidth={2.6}
+        stroke={2.6}
         className="absolute -right-0.5 -bottom-0.5"
       />
     </span>
@@ -305,18 +305,18 @@ export function NewCanvasIcon() {
 
 /** The Library heading's Collapse all. */
 export function CollapseAllIcon() {
-  return <ChevronsDownUp size={15} strokeWidth={1.8} aria-hidden="true" />;
+  return <IconFold size={15} stroke={1.8} aria-hidden="true" />;
 }
 
 /** ⋯: a heading's menu. */
 export function MoreIcon() {
-  return <MoreHorizontal size={15} strokeWidth={1.8} aria-hidden="true" />;
+  return <IconDots size={15} stroke={1.8} aria-hidden="true" />;
 }
 
 export function SearchIcon({ size = 14 }: { size?: number }) {
-  return <Search size={size} strokeWidth={1.8} aria-hidden="true" />;
+  return <IconSearch size={size} stroke={1.8} aria-hidden="true" />;
 }
 
 export function CloseIcon({ size = 14 }: { size?: number }) {
-  return <X size={size} strokeWidth={1.8} aria-hidden="true" />;
+  return <IconX size={size} stroke={1.8} aria-hidden="true" />;
 }

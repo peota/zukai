@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { IconArrowDown, IconArrowUp } from "@tabler/icons-react";
 import {
   useCallback,
   useEffect,
@@ -799,9 +799,9 @@ export function Grid(props: GridProps) {
                 {dir && (
                   <span className="z-grid-sort" aria-hidden>
                     {dir === "asc" ? (
-                      <ArrowUp size={12} strokeWidth={2.25} />
+                      <IconArrowUp size={12} stroke={2.25} />
                     ) : (
-                      <ArrowDown size={12} strokeWidth={2.25} />
+                      <IconArrowDown size={12} stroke={2.25} />
                     )}
                   </span>
                 )}
