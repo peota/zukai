@@ -5,6 +5,7 @@
  */
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { terminalHandlers } from "./agentDemo";
 
 const ROOT = "C:\\Users\\dev\\Zukai";
 const sep = "\\";
@@ -455,7 +456,14 @@ const scratch: Record<string, { ext: "txt" | "excalidraw"; text: string }> = {
 
 const KEY = "zukai-preview-session";
 const fmt = { encoding: "utf-8", bom: false, lineEnding: "lf", mixed: false };
-const fp = (text: string) => ({ mtimeMs: 1, size: text.length, hash: "h" });
+/** A content hash, so a changed file reads as changed (FNV-1a). */
+const fp = (text: string) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  }
+  return { mtimeMs: 1, size: text.length, hash: (h >>> 0).toString(16) };
+};
 
 function list(dir: string) {
   const out: { name: string; path: string; isDir: boolean; link: null }[] = [];
@@ -618,7 +626,44 @@ const noGit = () =>
     committed: false,
   });
 
+/*
+ * ?story: the README tour. The note is the only change in the repo, so the
+ * Git panel shows just what the scripted agent (src/dev/agentDemo.ts) adds.
+ */
+const STORY = new URLSearchParams(location.search).has("story");
+const NOTE = "incidents/2026-11-12 redis failover.md";
+if (STORY) {
+  headTexts[NOTE] = md;
+  repo.ahead = 0;
+  repo.behind = 0;
+  repo.changes = [];
+}
+const drill = [
+  "## Failover drill",
+  "",
+  "1. In staging, force a failover: `redis-cli -p 26379 sentinel failover cache`",
+  "2. Watch the checkout workers reconnect to the new primary within 5s",
+  "3. Fail the drill if p99 on /checkout stays above 1s for a minute",
+  "",
+];
+const agentEdit = {
+  path: rel(NOTE),
+  display: NOTE.replace("incidents/", ""),
+  readLines: md.split("\n").length,
+  lines: drill.map((text, i) => ({ n: 15 + i, text })),
+  apply() {
+    files[rel(NOTE)] = md
+      .replace("- [ ] Add a failover drill", "- [x] Add a failover drill")
+      .replace("## Timeline", `${drill.join("\n")}\n## Timeline`);
+    if (STORY && !repo.changes.length) {
+      repo.changes.push({ path: NOTE, status: "modified" });
+    }
+    void emit("zukai://file-changed", { path: rel(NOTE), kind: "changed" });
+  },
+};
+
 const handlers: Record<string, (a: Args) => unknown> = {
+  ...terminalHandlers(agentEdit, "~/Zukai"),
   app_startup_mark: () => null,
   session_read: () => localStorage.getItem(KEY),
   session_write: (a) => localStorage.setItem(KEY, a.json as string),
@@ -905,6 +950,10 @@ function demoSession(params: URLSearchParams): string {
       lineNumbers: true,
       previewSplit: 0.5,
       markdownDefault: "rich",
+      // The tour docks the agent beside the note.
+      ...(params.has("story")
+        ? { terminalPosition: "side", terminalWidth: 560 }
+        : {}),
     },
   });
 }
